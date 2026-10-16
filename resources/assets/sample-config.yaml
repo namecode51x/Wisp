@@ -280,7 +280,7 @@ keybindings:
 
   # Close focused window.
   - commands: ['close']
-    bindings: ['alt+shift+q']
+    bindings: ['alt+x', 'alt+shift+q']
 
   # Kill Wisp process safely.
   - commands: ['wm-exit']

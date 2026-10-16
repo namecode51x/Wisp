@@ -120,18 +120,17 @@ async fn start_wm(
 ) -> anyhow::Result<()> {
   setup_logging(&verbosity)?;
 
-  // Always run below-normal priority so the WM never starves the apps
-  // it's managing. Cheap (one syscall) and makes boot + low-end PCs
-  // noticeably smoother.
-  apply_low_impact_process_mode();
-
-  // When launched automatically at logon (`--boot`), let the desktop
-  // settle first so boot stays fast. Tiling still starts right after.
+  // When launched automatically at logon (`--boot`), yield to boot tasks
+  // (below-normal priority) and let the desktop settle before tiling.
+  // Priority is restored to normal afterwards so the interactive session
+  // stays fluid. An interactively launched WM runs at normal priority.
   if boot {
     tracing::info!(
       "Started at logon; delaying init by 10s for a fast boot."
     );
+    set_low_impact_process_mode(true);
     tokio::time::sleep(Duration::from_secs(10)).await;
+    set_low_impact_process_mode(false);
   }
 
   // Ensure that only one instance of the WM is running.
@@ -398,55 +397,38 @@ fn setup_logging(verbosity: &Verbosity) -> anyhow::Result<()> {
   Ok(())
 }
 
-/// Lowers this process' scheduling priority so the WM stays out of the
-/// way: below-normal priority + eco mode on Windows, no-op elsewhere.
+/// Toggles this process between below-normal and normal scheduling
+/// priority.
 ///
-/// This is what makes "run on startup" cheap — the WM yields to
-/// foreground apps and boot tasks instead of competing with them.
-fn apply_low_impact_process_mode() {
+/// Below-normal is only used during the logon delay so the WM yields to
+/// boot tasks. Once the session is interactive, normal priority keeps
+/// window management and animations fluid.
+///
+/// Windows' "Efficiency Mode" / power throttling is deliberately **not**
+/// used: throttling a window manager (lower clocks, efficiency cores)
+/// makes every layout pass and animation choppy, which is exactly the
+/// lag it should avoid. No-op on non-Windows platforms.
+fn set_low_impact_process_mode(below_normal: bool) {
   #[cfg(target_os = "windows")]
   {
-    use windows::Win32::{
-      Foundation::HANDLE,
-      System::Threading::{
-        GetCurrentProcess, SetPriorityClass,
-        BELOW_NORMAL_PRIORITY_CLASS,
-      },
+    use windows::Win32::System::Threading::{
+      GetCurrentProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS,
+      NORMAL_PRIORITY_CLASS,
+    };
+
+    let class = if below_normal {
+      BELOW_NORMAL_PRIORITY_CLASS
+    } else {
+      NORMAL_PRIORITY_CLASS
     };
 
     unsafe {
-      // Below-normal (not idle): stays snappy while yielding to apps.
-      let _ = SetPriorityClass(
-        GetCurrentProcess(),
-        BELOW_NORMAL_PRIORITY_CLASS,
-      );
-
-      // Eco mode (Windows 11+): prefer efficiency cores, lower clocks.
-      // Best-effort; ignored on older Windows.
-      #[allow(clippy::cast_possible_truncation)]
-      {
-        use windows::Win32::System::Threading::{
-          SetProcessInformation, ProcessPowerThrottling,
-          PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-          PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-          PROCESS_POWER_THROTTLING_STATE,
-        };
-
-        let state = PROCESS_POWER_THROTTLING_STATE {
-          Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-          ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-          StateMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-        };
-
-        let _ = SetProcessInformation(
-          HANDLE(GetCurrentProcess().0),
-          ProcessPowerThrottling,
-          &raw const state as *const _ as *const _,
-          std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
-        );
-      }
+      let _ = SetPriorityClass(GetCurrentProcess(), class);
     }
   }
+
+  #[cfg(not(target_os = "windows"))]
+  let _ = below_normal;
 }
 
 /// Launches watcher binary (Windows-only). This is a separate process that

@@ -6,6 +6,7 @@ fn main() {
   }
 
   println!("cargo:rerun-if-env-changed=VERSION_NUMBER");
+  println!("cargo:rerun-if-changed=../../resources/assets/icon.ico");
   let mut res = tauri_winres::WindowsResource::new();
 
   res.set_icon("../../resources/assets/icon.ico");

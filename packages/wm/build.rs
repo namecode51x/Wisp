@@ -2,6 +2,7 @@ use tauri_winres::VersionInfo;
 
 fn main() {
   println!("cargo:rerun-if-env-changed=VERSION_NUMBER");
+  println!("cargo:rerun-if-changed=../../resources/assets/icon.ico");
   let mut res = tauri_winres::WindowsResource::new();
 
   // When the `ui_access` feature is enabled, the `uiAccess` attribute is

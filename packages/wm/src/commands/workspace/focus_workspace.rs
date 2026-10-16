@@ -273,11 +273,14 @@ fn workspace_windows(
     .filter_map(|container| container.as_window_container().ok())
   {
     match window.state() {
+      // Fullscreen windows are governed natively; sliding them can break
+      // their z-order/fullscreen state, so the transition falls back to
+      // the normal immediate switch.
       WindowState::Fullscreen(_) => return Ok(None),
-      WindowState::Floating(state) if state.shown_on_top => {
-        return Ok(None);
-      }
       WindowState::Minimized => continue,
+      // Floating windows (including always-on-top ones) slide with the
+      // rest. This keeps the animation playing on workspaces that hold a
+      // floating overlay instead of silently skipping it.
       WindowState::Tiling | WindowState::Floating(_) => {}
     }
 
