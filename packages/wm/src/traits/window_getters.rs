@@ -155,6 +155,9 @@ pub trait WindowGetters: CommonGetters {
     done_window_rules: Vec<WindowRuleConfig>,
   );
 
+  /// Marks a window rule as already run for this window.
+  fn push_done_window_rule(&self, window_rule: WindowRuleConfig);
+
   fn active_drag(&self) -> Option<ActiveDrag>;
 
   fn set_active_drag(&self, active_drag: Option<ActiveDrag>);
@@ -256,6 +259,10 @@ macro_rules! impl_window_getters {
         done_window_rules: Vec<WindowRuleConfig>,
       ) {
         self.0.borrow_mut().done_window_rules = done_window_rules;
+      }
+
+      fn push_done_window_rule(&self, window_rule: WindowRuleConfig) {
+        self.0.borrow_mut().done_window_rules.push(window_rule);
       }
 
       fn active_drag(&self) -> Option<ActiveDrag> {

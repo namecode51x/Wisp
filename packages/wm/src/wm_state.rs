@@ -18,6 +18,7 @@ use crate::{
     monitor::{add_monitor, move_bounded_workspaces_to_new_monitor},
     window::{manage_window, unmanage_window},
   },
+  event_subscribers::EventSubscribers,
   models::{
     Container, Monitor, NativeMonitorProperties, RootContainer,
     WindowContainer, Workspace, WorkspaceTarget,
@@ -81,6 +82,9 @@ pub struct WmState {
 
   /// Sender for gracefully shutting down the WM.
   exit_tx: mpsc::UnboundedSender<()>,
+
+  /// Shared counter of active IPC event subscribers.
+  event_subscribers: EventSubscribers,
 }
 
 impl WmState {
@@ -91,6 +95,7 @@ impl WmState {
     dispatcher: Dispatcher,
     event_tx: mpsc::UnboundedSender<WmEvent>,
     exit_tx: mpsc::UnboundedSender<()>,
+    event_subscribers: EventSubscribers,
   ) -> Self {
     Self {
       root_container: RootContainer::new(),
@@ -107,6 +112,7 @@ impl WmState {
       has_initialized: false,
       event_tx,
       exit_tx,
+      event_subscribers,
     }
   }
 
@@ -524,10 +530,9 @@ impl WmState {
       }
       WorkspaceTarget::Next => {
         let workspaces = &config.value.workspaces;
-        let origin_name = origin_workspace.config().name.clone();
-        let origin_index = workspaces
-          .iter()
-          .position(|workspace| workspace.name == origin_name)
+        let origin_name = origin_workspace.config().name;
+        let origin_index = config
+          .workspace_config_index(&origin_name)
           .context("Failed to get index of given workspace.")?;
 
         let next_workspace_config = workspaces
@@ -545,10 +550,9 @@ impl WmState {
       }
       WorkspaceTarget::Previous => {
         let workspaces = &config.value.workspaces;
-        let origin_name = origin_workspace.config().name.clone();
-        let origin_index = workspaces
-          .iter()
-          .position(|workspace| workspace.name == origin_name)
+        let origin_name = origin_workspace.config().name;
+        let origin_index = config
+          .workspace_config_index(&origin_name)
           .context("Failed to get index of given workspace.")?;
 
         let previous_workspace_config = workspaces.get(
@@ -605,6 +609,14 @@ impl WmState {
   /// a workspace without any descendant windows.
   pub fn focused_container(&self) -> Option<Container> {
     self.root_container.descendant_focus_order().next()
+  }
+
+  /// Whether at least one client is subscribed to WM events via IPC.
+  ///
+  /// When `false`, building container DTOs for events is pure overhead, so
+  /// event-emitting code should skip it.
+  pub fn has_event_subscribers(&self) -> bool {
+    self.event_subscribers.any()
   }
 
   /// Emits a WM event through an MSPC channel.

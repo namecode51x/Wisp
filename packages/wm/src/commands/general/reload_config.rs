@@ -128,9 +128,11 @@ fn update_workspace_configs(
 
           sort_workspaces(&monitor, config)?;
 
-          state.emit_event(WmEvent::WorkspaceUpdated {
-            updated_workspace: workspace.to_dto()?,
-          });
+          if state.has_event_subscribers() {
+            state.emit_event(WmEvent::WorkspaceUpdated {
+              updated_workspace: workspace.to_dto()?,
+            });
+          }
         }
       }
     }

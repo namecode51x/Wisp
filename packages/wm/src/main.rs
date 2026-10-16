@@ -32,13 +32,14 @@ use wm_platform::{
 };
 
 use crate::{
-  ipc_server::IpcServer, sys_tray::SystemTray, user_config::UserConfig,
-  wm::WindowManager,
+  event_subscribers::EventSubscribers, ipc_server::IpcServer,
+  sys_tray::SystemTray, user_config::UserConfig, wm::WindowManager,
 };
 
 mod animation;
 mod auto_start;
 mod commands;
+mod event_subscribers;
 mod events;
 mod ipc_server;
 mod models;
@@ -211,9 +212,17 @@ async fn start_wm(
   // Add application icon to system tray.
   let mut tray = SystemTray::new(&config.path, dispatcher.clone())?;
 
-  let mut wm = WindowManager::new(&mut config, dispatcher.clone())?;
+  // Shared with the IPC server so the WM can skip building event DTOs while
+  // nothing is subscribed to events.
+  let event_subscribers = EventSubscribers::new();
 
-  let mut ipc_server = IpcServer::start().await?;
+  let mut wm = WindowManager::new(
+    &mut config,
+    dispatcher.clone(),
+    event_subscribers.clone(),
+  )?;
+
+  let mut ipc_server = IpcServer::start(event_subscribers).await?;
 
   // On Windows, start watcher process for restoring hidden windows on
   // crash. macOS' hidden windows are always accessible.

@@ -26,8 +26,11 @@ pub fn handle_window_title_changed(
     });
 
     // Emit an event so hooks (e.g. status bars) can react to title changes.
-    if let Ok(dto) = window.clone().to_dto() {
-      state.emit_event(WmEvent::WindowTitleChanged { window: dto });
+    // The DTO is only built when a client is actually subscribed.
+    if state.has_event_subscribers() {
+      if let Ok(dto) = window.clone().to_dto() {
+        state.emit_event(WmEvent::WindowTitleChanged { window: dto });
+      }
     }
 
     // Run window rules for title change events.

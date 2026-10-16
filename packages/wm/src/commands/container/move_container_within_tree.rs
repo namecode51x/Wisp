@@ -43,7 +43,7 @@ pub fn move_container_within_tree(
       .borrow_children_mut()
       .shift_to_index(target_index, container_to_move.clone());
 
-    if container_to_move.has_focus(None) {
+    if state.has_event_subscribers() && container_to_move.has_focus(None) {
       state.emit_event(WmEvent::FocusedContainerMoved {
         focused_container: container_to_move.to_dto()?,
       });
@@ -127,7 +127,7 @@ pub fn move_container_within_tree(
     flatten_child_split_containers(ancestor)?;
   }
 
-  if container_to_move.has_focus(None) {
+  if state.has_event_subscribers() && container_to_move.has_focus(None) {
     state.emit_event(WmEvent::FocusedContainerMoved {
       focused_container: container_to_move.to_dto()?,
     });
@@ -164,7 +164,7 @@ fn move_to_lowest_common_ancestor(
     .borrow_child_focus_order_mut()
     .shift_to_index(original_focus_index, container_to_move.id());
 
-  if container_to_move.has_focus(None) {
+  if state.has_event_subscribers() && container_to_move.has_focus(None) {
     state.emit_event(WmEvent::FocusedContainerMoved {
       focused_container: container_to_move.to_dto()?,
     });

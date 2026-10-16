@@ -64,12 +64,7 @@ pub fn run_window_rules(
 
     // Add the window rule as done.
     if rule.run_once {
-      let window_rules = subject_window
-        .done_window_rules()
-        .into_iter()
-        .chain(std::iter::once(rule));
-
-      subject_window.set_done_window_rules(window_rules.collect());
+      subject_window.push_done_window_rule(rule);
     }
   }
 

@@ -28,10 +28,12 @@ pub fn toggle_tiling_direction(
     _ => return Ok(()),
   }?;
 
-  state.emit_event(WmEvent::TilingDirectionChanged {
-    direction_container: direction_container.to_dto()?,
-    new_tiling_direction: direction_container.tiling_direction(),
-  });
+  if state.has_event_subscribers() {
+    state.emit_event(WmEvent::TilingDirectionChanged {
+      direction_container: direction_container.to_dto()?,
+      new_tiling_direction: direction_container.tiling_direction(),
+    });
+  }
 
   Ok(())
 }

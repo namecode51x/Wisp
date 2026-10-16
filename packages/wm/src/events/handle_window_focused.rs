@@ -95,10 +95,13 @@ pub fn handle_window_focused(
     state.is_focus_synced = true;
     state.pending_sync.queue_workspace_to_reorder(workspace);
 
-    // Broadcast the focus change event.
-    state.emit_event(WmEvent::FocusChanged {
-      focused_container: window.to_dto()?,
-    });
+    // Broadcast the focus change event. The DTO is only built when a client
+    // is actually subscribed.
+    if state.has_event_subscribers() {
+      state.emit_event(WmEvent::FocusChanged {
+        focused_container: window.to_dto()?,
+      });
+    }
   }
 
   Ok(())

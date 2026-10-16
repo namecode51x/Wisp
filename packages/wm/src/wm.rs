@@ -43,6 +43,7 @@ use crate::{
     handle_window_moved_or_resized, handle_window_shown,
     handle_window_title_changed,
   },
+  event_subscribers::EventSubscribers,
   ipc_server::IpcServer,
   models::{Container, WorkspaceTarget},
   traits::{CommonGetters, WindowGetters},
@@ -60,11 +61,13 @@ impl WindowManager {
   pub fn new(
     config: &mut UserConfig,
     dispatcher: Dispatcher,
+    event_subscribers: EventSubscribers,
   ) -> anyhow::Result<Self> {
     let (event_tx, event_rx) = mpsc::unbounded_channel();
     let (exit_tx, exit_rx) = mpsc::unbounded_channel();
 
-    let mut state = WmState::new(dispatcher, event_tx, exit_tx);
+    let mut state =
+      WmState::new(dispatcher, event_tx, exit_tx, event_subscribers);
     state.populate(config)?;
     state.update_focus_history();
 

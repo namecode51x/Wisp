@@ -19,9 +19,11 @@ pub fn update_monitor(
   info!("Monitor updated: {monitor}");
 
   // TODO: Check that a property on the monitor actually changed.
-  state.emit_event(WmEvent::MonitorUpdated {
-    updated_monitor: monitor.to_dto()?,
-  });
+  if state.has_event_subscribers() {
+    state.emit_event(WmEvent::MonitorUpdated {
+      updated_monitor: monitor.to_dto()?,
+    });
+  }
 
   Ok(())
 }

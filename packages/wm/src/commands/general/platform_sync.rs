@@ -103,9 +103,11 @@ fn sync_focus(
     tracing::warn!("Failed to set focus: {}", err);
   }
 
-  state.emit_event(WmEvent::FocusChanged {
-    focused_container: focused_container.to_dto()?,
-  });
+  if state.has_event_subscribers() {
+    state.emit_event(WmEvent::FocusChanged {
+      focused_container: focused_container.to_dto()?,
+    });
+  }
 
   Ok(())
 }

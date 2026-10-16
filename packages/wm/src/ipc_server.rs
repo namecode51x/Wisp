@@ -21,6 +21,7 @@ use wm_common::{
 };
 
 use crate::{
+  event_subscribers::EventSubscribers,
   traits::{CommonGetters, TilingDirectionGetters},
   user_config::UserConfig,
   wm::WindowManager,
@@ -37,10 +38,13 @@ pub struct IpcServer {
   event_tx: broadcast::Sender<(SubscribableEvent, WmEvent)>,
   _unsubscribe_rx: broadcast::Receiver<Uuid>,
   unsubscribe_tx: broadcast::Sender<Uuid>,
+  event_subscribers: EventSubscribers,
 }
 
 impl IpcServer {
-  pub async fn start() -> anyhow::Result<Self> {
+  pub async fn start(
+    event_subscribers: EventSubscribers,
+  ) -> anyhow::Result<Self> {
     let (message_tx, message_rx) = mpsc::unbounded_channel();
     let (event_tx, _event_rx) = broadcast::channel(16);
     let (unsubscribe_tx, _unsubscribe_rx) = broadcast::channel(16);
@@ -72,6 +76,7 @@ impl IpcServer {
       unsubscribe_tx,
       #[allow(clippy::used_underscore_binding)]
       _unsubscribe_rx,
+      event_subscribers,
     })
   }
 
@@ -294,7 +299,14 @@ impl IpcServer {
         // `query`.
         let initial_events = Self::initial_state_events(wm);
 
+        // Mark that a subscriber is active so the WM stops skipping event
+        // DTO construction. The guard decrements the count once the task
+        // below ends.
+        let subscriber_guard = self.event_subscribers.register();
+
         task::spawn(async move {
+          let _subscriber_guard = subscriber_guard;
+
           for event in initial_events {
             let event_type = IpcServer::event_type(&event);
 

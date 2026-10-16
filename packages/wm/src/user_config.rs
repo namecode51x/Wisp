@@ -1,4 +1,8 @@
-use std::{collections::HashMap, env, fs, path::PathBuf};
+use std::{
+  collections::{HashMap, HashSet},
+  env, fs,
+  path::PathBuf,
+};
 
 use anyhow::{Context, Result};
 use wm_common::{
@@ -29,6 +33,11 @@ pub struct UserConfig {
   /// Hashmap of window rule event types (e.g. `WindowRuleEvent::Manage`)
   /// and the corresponding window rules of that type.
   window_rules_by_event: HashMap<WindowRuleEvent, Vec<WindowRuleConfig>>,
+
+  /// Position of each configured workspace in `value.workspaces`, keyed by
+  /// workspace name. Precomputed so sorting workspaces doesn't rescan the
+  /// config per comparison.
+  workspace_config_indices: HashMap<String, usize>,
 }
 
 impl UserConfig {
@@ -49,12 +58,15 @@ impl UserConfig {
     let (config_value, config_str) = Self::read(&config_path)?;
 
     let window_rules_by_event = Self::window_rules_by_event(&config_value);
+    let workspace_config_indices =
+      Self::workspace_config_indices(&config_value);
 
     Ok(Self {
       path: config_path,
       value: config_value,
       value_str: config_str,
       window_rules_by_event,
+      workspace_config_indices,
     })
   }
 
@@ -99,6 +111,8 @@ impl UserConfig {
 
     self.window_rules_by_event =
       Self::window_rules_by_event(&config_value);
+    self.workspace_config_indices =
+      Self::workspace_config_indices(&config_value);
     self.value = config_value;
     self.value_str = config_str;
 
@@ -218,6 +232,20 @@ impl UserConfig {
     window_rules_by_event
   }
 
+  /// Maps each configured workspace name to its position in
+  /// `value.workspaces` (first occurrence wins, matching `Vec::position`).
+  fn workspace_config_indices(
+    config_value: &ParsedConfig,
+  ) -> HashMap<String, usize> {
+    let mut indices = HashMap::new();
+
+    for (index, workspace) in config_value.workspaces.iter().enumerate() {
+      indices.entry(workspace.name.clone()).or_insert(index);
+    }
+
+    indices
+  }
+
   /// Window rules that should be applied to the window when the given
   /// event occurs.
   pub fn pending_window_rules(
@@ -233,6 +261,9 @@ impl UserConfig {
     let window_class = &native_properties.class_name;
     let window_process = &native_properties.process_name;
 
+    // Clone the already-ran rules once instead of once per candidate rule.
+    let done_window_rules = window.done_window_rules();
+
     let pending_window_rules = self
       .window_rules_by_event
       .get(event)
@@ -240,7 +271,7 @@ impl UserConfig {
       .iter()
       .filter(|rule| {
         // Skip if window has already ran the rule.
-        if window.done_window_rules().contains(rule) {
+        if done_window_rules.contains(rule) {
           return false;
         }
 
@@ -282,15 +313,18 @@ impl UserConfig {
     &self,
     active_workspaces: &[Workspace],
   ) -> Vec<&WorkspaceConfig> {
+    // Collect the active workspace names once (O(m)) rather than comparing
+    // every config workspace against every active one (O(n*m)).
+    let active_names: HashSet<String> = active_workspaces
+      .iter()
+      .map(|workspace| workspace.config().name)
+      .collect();
+
     self
       .value
       .workspaces
       .iter()
-      .filter(|config| {
-        !active_workspaces
-          .iter()
-          .any(|workspace| workspace.config().name == config.name)
-      })
+      .filter(|config| !active_names.contains(&config.name))
       .collect()
   }
 
@@ -343,15 +377,13 @@ impl UserConfig {
     &self,
     workspace_name: &str,
   ) -> Option<usize> {
-    self
-      .value
-      .workspaces
-      .iter()
-      .position(|config| config.name == workspace_name)
+    self.workspace_config_indices.get(workspace_name).copied()
   }
 
   pub fn sort_workspaces(&self, workspaces: &mut [Workspace]) {
-    workspaces.sort_by_key(|workspace| {
+    // `sort_by_cached_key` computes the key once per workspace (O(n)) instead
+    // of once per comparison (O(n log n)), and the key lookup is now O(1).
+    workspaces.sort_by_cached_key(|workspace| {
       self.workspace_config_index(&workspace.config().name)
     });
   }

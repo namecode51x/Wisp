@@ -49,9 +49,11 @@ pub fn update_workspace_config(
 
   // TODO: Re-assign bound workspaces to their respective monitors.
 
-  state.emit_event(WmEvent::WorkspaceUpdated {
-    updated_workspace: workspace.to_dto()?,
-  });
+  if state.has_event_subscribers() {
+    state.emit_event(WmEvent::WorkspaceUpdated {
+      updated_workspace: workspace.to_dto()?,
+    });
+  }
 
   Ok(())
 }

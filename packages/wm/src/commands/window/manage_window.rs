@@ -54,9 +54,11 @@ pub fn manage_window(
   if let Some(window) = updated_window {
     info!("New window managed: {window}");
 
-    state.emit_event(WmEvent::WindowManaged {
-      managed_window: window.to_dto()?,
-    });
+    if state.has_event_subscribers() {
+      state.emit_event(WmEvent::WindowManaged {
+        managed_window: window.to_dto()?,
+      });
+    }
 
     // OS focus should be set to the newly added window in case it's not
     // already focused.

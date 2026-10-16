@@ -17,10 +17,12 @@ pub fn deactivate_workspace(
 
   detach_container(workspace.clone().into())?;
 
-  state.emit_event(WmEvent::WorkspaceDeactivated {
-    deactivated_id: workspace.id(),
-    deactivated_name: workspace.config().name,
-  });
+  if state.has_event_subscribers() {
+    state.emit_event(WmEvent::WorkspaceDeactivated {
+      deactivated_id: workspace.id(),
+      deactivated_name: workspace.config().name,
+    });
+  }
 
   Ok(())
 }

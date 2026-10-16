@@ -32,9 +32,11 @@ pub fn add_monitor(
 
   info!("Monitor added: {monitor}");
 
-  state.emit_event(WmEvent::MonitorAdded {
-    added_monitor: monitor.to_dto()?,
-  });
+  if state.has_event_subscribers() {
+    state.emit_event(WmEvent::MonitorAdded {
+      added_monitor: monitor.to_dto()?,
+    });
+  }
 
   Ok(monitor)
 }
@@ -146,9 +148,11 @@ pub fn move_workspace_to_monitor(
 
   sort_workspaces(target_monitor, config)?;
 
-  state.emit_event(WmEvent::WorkspaceUpdated {
-    updated_workspace: workspace.to_dto()?,
-  });
+  if state.has_event_subscribers() {
+    state.emit_event(WmEvent::WorkspaceUpdated {
+      updated_workspace: workspace.to_dto()?,
+    });
+  }
 
   Ok(())
 }
