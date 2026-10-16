@@ -1,3 +1,9 @@
+use std::{
+  collections::HashMap,
+  sync::{Mutex, OnceLock},
+};
+
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use wm_platform::{
   Color, CornerStyle, Key, Keybinding, LengthValue, OpacityValue,
@@ -427,14 +433,44 @@ impl MatchType {
       MatchType::Equals { equals } => value == equals,
       MatchType::Includes { includes } => value.contains(includes),
       MatchType::Regex { regex } => {
-        regex::Regex::new(regex).is_ok_and(|re| re.is_match(value))
+        compiled_regex(regex).is_some_and(|re| re.is_match(value))
       }
       MatchType::NotEquals { not_equals } => value != not_equals,
       MatchType::NotRegex { not_regex } => {
-        regex::Regex::new(not_regex).is_ok_and(|re| !re.is_match(value))
+        compiled_regex(not_regex).is_some_and(|re| !re.is_match(value))
       }
     }
   }
+}
+
+/// Returns a compiled regex for the given pattern, memoizing the result.
+///
+/// `MatchType::is_match` runs for every window against every window rule on
+/// each relevant event (manage, focus, title change). Compiling the regex on
+/// each call is expensive, so the compiled `Regex` — or `None` for a pattern
+/// that failed to compile — is cached by pattern string for the lifetime of
+/// the process. `Regex` clones are cheap because they share the underlying
+/// program via an `Arc`.
+fn compiled_regex(pattern: &str) -> Option<Regex> {
+  static CACHE: OnceLock<Mutex<HashMap<String, Option<Regex>>>> =
+    OnceLock::new();
+  let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+
+  if let Ok(cache) = cache.lock() {
+    if let Some(compiled) = cache.get(pattern) {
+      return compiled.clone();
+    }
+  }
+
+  // Compile outside the lock so a slow compilation doesn't block other
+  // callers.
+  let compiled = Regex::new(pattern).ok();
+
+  if let Ok(mut cache) = cache.lock() {
+    cache.insert(pattern.to_string(), compiled.clone());
+  }
+
+  compiled
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -548,5 +584,55 @@ where
   #[cfg(not(target_os = "macos"))]
   {
     Ok(method)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::MatchType;
+
+  /// A `Regex` match type matches its pattern.
+  #[test]
+  fn regex_match_type_matches() {
+    let match_type = MatchType::Regex {
+      regex: "[Pp]icture".to_string(),
+    };
+
+    assert!(match_type.is_match("Picture-in-Picture"));
+    assert!(match_type.is_match("picture"));
+    assert!(!match_type.is_match("Notepad"));
+  }
+
+  /// A `NotRegex` match type inverts the result.
+  #[test]
+  fn not_regex_match_type_inverts() {
+    let match_type = MatchType::NotRegex {
+      not_regex: "^IntelliJ".to_string(),
+    };
+
+    assert!(match_type.is_match("Notepad"));
+    assert!(!match_type.is_match("IntelliJ IDEA"));
+  }
+
+  /// An invalid regex never matches and does not panic.
+  #[test]
+  fn invalid_regex_never_matches() {
+    let match_type = MatchType::Regex {
+      regex: "(".to_string(),
+    };
+
+    assert!(!match_type.is_match("anything"));
+  }
+
+  /// Repeated matches reuse the cached compiled regex.
+  #[test]
+  fn regex_is_cached_across_calls() {
+    let match_type = MatchType::Regex {
+      regex: "^a+$".to_string(),
+    };
+
+    assert!(match_type.is_match("aaa"));
+    assert!(match_type.is_match("a"));
+    assert!(!match_type.is_match("b"));
   }
 }

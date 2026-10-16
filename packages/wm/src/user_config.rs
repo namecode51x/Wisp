@@ -225,10 +225,13 @@ impl UserConfig {
     window: &WindowContainer,
     event: &WindowRuleEvent,
   ) -> Vec<WindowRuleConfig> {
-    let window_title = window.native_properties().title;
+    // Read the window's native properties once instead of cloning them
+    // separately for each field.
+    let native_properties = window.native_properties();
+    let window_title = &native_properties.title;
     #[cfg(target_os = "windows")]
-    let window_class = window.native_properties().class_name;
-    let window_process = window.native_properties().process_name;
+    let window_class = &native_properties.class_name;
+    let window_process = &native_properties.process_name;
 
     let pending_window_rules = self
       .window_rules_by_event
@@ -246,15 +249,13 @@ impl UserConfig {
           let is_process_match = match_config
             .window_process
             .as_ref()
-            .is_none_or(|match_type| {
-              match_type.is_match(&window_process)
-            });
+            .is_none_or(|match_type| match_type.is_match(window_process));
 
           let is_class_match = {
             #[cfg(target_os = "windows")]
             {
               match_config.window_class.as_ref().is_none_or(|match_type| {
-                match_type.is_match(&window_class)
+                match_type.is_match(window_class)
               })
             }
             #[cfg(not(target_os = "windows"))]
@@ -266,7 +267,7 @@ impl UserConfig {
           let is_title_match = match_config
             .window_title
             .as_ref()
-            .is_none_or(|match_type| match_type.is_match(&window_title));
+            .is_none_or(|match_type| match_type.is_match(window_title));
 
           is_process_match && is_class_match && is_title_match
         })
@@ -368,27 +369,30 @@ impl UserConfig {
   ///
   /// When paused, only the configs with `InvokeCommand::WmTogglePause` are
   /// returned so that unpausing remains possible.
-  pub fn active_keybinding_configs(
-    &self,
-    binding_modes: &[wm_common::BindingModeConfig],
+  pub fn active_keybinding_configs<'a>(
+    &'a self,
+    binding_modes: &'a [wm_common::BindingModeConfig],
     is_paused: bool,
-  ) -> impl Iterator<Item = KeybindingConfig> {
-    let source_configs = if self.value.general.binding_modes_replace {
-      if let Some(first_mode) = binding_modes.first() {
-        first_mode.keybindings.clone()
+  ) -> impl Iterator<Item = &'a KeybindingConfig> {
+    // Borrow the configs instead of cloning the whole list on every
+    // keystroke. The returned iterator yields references into `self`.
+    let source_configs: Box<dyn Iterator<Item = &KeybindingConfig> + 'a> =
+      if self.value.general.binding_modes_replace {
+        if let Some(first_mode) = binding_modes.first() {
+          Box::new(first_mode.keybindings.iter())
+        } else {
+          Box::new(self.value.keybindings.iter())
+        }
       } else {
-        self.value.keybindings.clone()
-      }
-    } else {
-      // Layer: defaults first, then mode keybindings (mode wins on ties).
-      let mut configs = self.value.keybindings.clone();
-      for binding_mode in binding_modes {
-        configs.extend(binding_mode.keybindings.iter().cloned());
-      }
-      configs
-    };
+        // Layer: defaults first, then mode keybindings (mode wins on ties).
+        Box::new(self.value.keybindings.iter().chain(
+          binding_modes
+            .iter()
+            .flat_map(|mode| mode.keybindings.iter()),
+        ))
+      };
 
-    source_configs.into_iter().filter(move |kb| {
+    source_configs.filter(move |kb| {
       if is_paused {
         kb.commands
           .contains(&wm_common::InvokeCommand::WmTogglePause)

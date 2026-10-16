@@ -398,10 +398,12 @@ impl WmState {
     &self,
     workspace_name: &str,
   ) -> Option<Workspace> {
-    self
-      .workspaces()
-      .into_iter()
-      .find(|workspace| workspace.config().name == workspace_name)
+    // Walk the tree directly instead of collecting all workspaces into a
+    // `Vec` first.
+    self.root_container.descendants().find_map(|container| {
+      let workspace = container.as_workspace().cloned()?;
+      (workspace.config().name == workspace_name).then_some(workspace)
+    })
   }
 
   /// Gets a workspace and its name by the given target.
