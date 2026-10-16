@@ -30,6 +30,13 @@ pub enum AppCommand {
     verbosity: Verbosity,
   },
 
+  /// Manages whether the window manager starts automatically at logon.
+  Startup {
+    /// Action to perform. Defaults to printing the current status.
+    #[clap(subcommand)]
+    command: Option<StartupCommand>,
+  },
+
   /// Retrieves and outputs a specific part of the window manager's state.
   ///
   /// Requires an already running instance of the window manager.
@@ -115,6 +122,19 @@ impl Verbosity {
       _ => Level::INFO,
     }
   }
+}
+
+/// Actions for managing whether the WM starts automatically at logon.
+#[derive(Clone, Debug, PartialEq, Parser)]
+pub enum StartupCommand {
+  /// Prints whether the window manager starts automatically at logon.
+  Status,
+  /// Enables starting the window manager automatically at logon.
+  Enable,
+  /// Disables starting the window manager automatically at logon.
+  Disable,
+  /// Toggles starting the window manager automatically at logon.
+  Toggle,
 }
 
 #[derive(Clone, Debug, Parser)]
@@ -447,4 +467,30 @@ pub struct InvokeUpdateWorkspaceConfig {
 
   #[clap(long)]
   pub keep_alive: Option<bool>,
+}
+
+#[cfg(test)]
+mod tests {
+  use clap::Parser;
+
+  use super::{AppCommand, StartupCommand};
+
+  #[test]
+  fn parses_startup_subcommand() {
+    let command = AppCommand::parse_from(["wisp", "startup", "enable"]);
+
+    assert!(matches!(
+      command,
+      AppCommand::Startup {
+        command: Some(StartupCommand::Enable)
+      }
+    ));
+  }
+
+  #[test]
+  fn startup_subcommand_is_optional() {
+    let command = AppCommand::parse_from(["wisp", "startup"]);
+
+    assert!(matches!(command, AppCommand::Startup { command: None }));
+  }
 }

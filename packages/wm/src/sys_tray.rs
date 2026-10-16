@@ -6,7 +6,6 @@ use std::{
 };
 
 use anyhow::Context;
-use auto_launch::AutoLaunch;
 use tokio::sync::mpsc;
 use tray_icon::{
   menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
@@ -84,13 +83,8 @@ impl SystemTray {
       }
     }));
 
-    let run_on_startup_enabled = Arc::new(Mutex::new(
-      auto_launch_instance()
-        .and_then(|auto_launch| {
-          auto_launch.is_enabled().map_err(Into::into)
-        })
-        .unwrap_or(false),
-    ));
+    let run_on_startup_enabled =
+      Arc::new(Mutex::new(crate::auto_start::is_enabled()));
 
     let tray_icon = dispatcher.dispatch_sync(|| {
       let tray_icon = Self::create_tray_icon(
@@ -258,13 +252,10 @@ impl SystemTray {
         let mut run_on_startup_enabled =
           run_on_startup_enabled.lock().unwrap();
 
-        if *run_on_startup_enabled {
-          auto_launch_instance()?.disable()?;
-        } else {
-          auto_launch_instance()?.enable()?;
-        }
+        let enabled = !*run_on_startup_enabled;
+        crate::auto_start::set_enabled(enabled)?;
 
-        *run_on_startup_enabled = !*run_on_startup_enabled;
+        *run_on_startup_enabled = enabled;
         Ok(())
       }
       TrayMenuId::Exit => {
@@ -275,28 +266,3 @@ impl SystemTray {
   }
 }
 
-/// Creates a new [`AutoLaunch`] instance for managing auto-launch at
-/// system startup.
-///
-/// On Windows the entry passes `--boot` so logon starts use delayed
-/// low-impact mode (10s delay + below-normal priority + eco mode),
-/// keeping boot fast.
-fn auto_launch_instance() -> anyhow::Result<AutoLaunch> {
-  let exe_path = std::env::current_exe()?.to_string_lossy().to_string();
-
-  #[cfg(target_os = "windows")]
-  let instance = {
-    // `start` is required: without it, clap rejects the top-level `--boot`
-    // flag and the WM fails to launch at logon.
-    let args = ["start", "--boot"];
-    AutoLaunch::new("Wisp", &exe_path, &args)
-  };
-
-  #[cfg(target_os = "macos")]
-  let instance = {
-    let args: [&str; 0] = [];
-    AutoLaunch::new("Wisp", &exe_path, false, &args)
-  };
-
-  Ok(instance)
-}

@@ -104,6 +104,13 @@ pub struct GeneralConfig {
   /// Affects which windows get shown in the native Windows taskbar.
   pub show_all_in_taskbar: bool,
 
+  /// Whether to start Wisp automatically when the user logs in.
+  ///
+  /// `null` (the default) leaves the startup entry untouched, so it can be
+  /// managed from the system tray or with `wisp startup enable`/`disable`.
+  /// When set to `true`/`false`, the entry is enforced on every launch.
+  pub start_on_boot: Option<bool>,
+
   /// Config for Hyprland-like workspace switch animation.
   pub workspace_animation: WorkspaceAnimationConfig,
 
@@ -142,6 +149,7 @@ impl Default for GeneralConfig {
         }
       },
       show_all_in_taskbar: false,
+      start_on_boot: None,
       workspace_animation: WorkspaceAnimationConfig::default(),
       auto_reload_config: true,
       binding_modes_replace: false,

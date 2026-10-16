@@ -20,7 +20,9 @@ use tracing_subscriber::{
   fmt::{self, writer::MakeWriterExt},
   layer::SubscriberExt,
 };
-use wm_common::{AppCommand, InvokeCommand, Verbosity, WmEvent};
+use wm_common::{
+  AppCommand, InvokeCommand, StartupCommand, Verbosity, WmEvent,
+};
 #[cfg(target_os = "macos")]
 use wm_platform::DispatcherExtMacOs;
 use wm_platform::{
@@ -35,6 +37,7 @@ use crate::{
 };
 
 mod animation;
+mod auto_start;
 mod commands;
 mod events;
 mod ipc_server;
@@ -56,6 +59,12 @@ mod test_utils;
 fn main() -> anyhow::Result<()> {
   let args = std::env::args().collect::<Vec<_>>();
   let app_command = AppCommand::parse_with_default(&args);
+
+  // `startup` is handled locally (without IPC) so that it works even when
+  // the WM isn't running.
+  if let AppCommand::Startup { command } = &app_command {
+    return run_startup_command(command.as_ref());
+  }
 
   if let AppCommand::Start {
     config_path,
@@ -111,6 +120,53 @@ fn main() -> anyhow::Result<()> {
   }
 }
 
+/// Runs the `startup` subcommand, which manages whether Wisp starts
+/// automatically at logon.
+///
+/// The resulting state is printed to stdout.
+fn run_startup_command(
+  command: Option<&StartupCommand>,
+) -> anyhow::Result<()> {
+  let command = command.cloned().unwrap_or(StartupCommand::Status);
+
+  let enabled = match command {
+    StartupCommand::Status => auto_start::is_enabled(),
+    StartupCommand::Enable => {
+      auto_start::set_enabled(true)?;
+      true
+    }
+    StartupCommand::Disable => {
+      auto_start::set_enabled(false)?;
+      false
+    }
+    StartupCommand::Toggle => auto_start::toggle()?,
+  };
+
+  println!(
+    "Start automatically at logon: {}.",
+    if enabled { "enabled" } else { "disabled" }
+  );
+
+  Ok(())
+}
+
+/// Enforces `general.start_on_boot` from the user config, if set.
+///
+/// `null` (the default) leaves the OS startup entry untouched.
+fn apply_start_on_boot(start_on_boot: Option<bool>) {
+  let Some(start_on_boot) = start_on_boot else {
+    return;
+  };
+
+  if auto_start::is_enabled() == start_on_boot {
+    return;
+  }
+
+  if let Err(err) = auto_start::set_enabled(start_on_boot) {
+    tracing::warn!("Failed to apply general.start_on_boot: {}", err);
+  }
+}
+
 #[allow(clippy::too_many_lines)]
 async fn start_wm(
   config_path: Option<PathBuf>,
@@ -148,6 +204,9 @@ async fn start_wm(
 
   // Parse and validate user config.
   let mut config = UserConfig::new(config_path)?;
+
+  // Apply `general.start_on_boot` from the config, if set.
+  apply_start_on_boot(config.value.general.start_on_boot);
 
   // Add application icon to system tray.
   let mut tray = SystemTray::new(&config.path, dispatcher.clone())?;

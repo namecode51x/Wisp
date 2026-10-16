@@ -15,8 +15,9 @@ use wm_common::{
   AppCommand, AppMetadataData, BindingModesData, ClientResponseData,
   ClientResponseMessage, CommandData, EventSubscribeData,
   EventSubscriptionMessage, FocusedData, MonitorsData, QueryCommand,
-  ServerMessage, SubscribableEvent, TilingDirectionData, WindowsData,
-  WmEvent, WorkspacesData, DEFAULT_IPC_PORT,
+  ServerMessage, StartupCommand, StartupData, SubscribableEvent,
+  TilingDirectionData, WindowsData, WmEvent, WorkspacesData,
+  DEFAULT_IPC_PORT,
 };
 
 use crate::{
@@ -363,6 +364,24 @@ impl IpcServer {
           .context("Failed to unsubscribe from event.")?;
 
         ClientResponseData::EventUnsubscribe
+      }
+      AppCommand::Startup { command } => {
+        let command = command.unwrap_or(StartupCommand::Status);
+
+        let enabled = match command {
+          StartupCommand::Status => crate::auto_start::is_enabled(),
+          StartupCommand::Enable => {
+            crate::auto_start::set_enabled(true)?;
+            true
+          }
+          StartupCommand::Disable => {
+            crate::auto_start::set_enabled(false)?;
+            false
+          }
+          StartupCommand::Toggle => crate::auto_start::toggle()?,
+        };
+
+        ClientResponseData::Startup(StartupData { enabled })
       }
       AppCommand::Start { .. } => bail!("Unsupported IPC command."),
     };

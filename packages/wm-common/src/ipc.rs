@@ -31,6 +31,7 @@ pub enum ClientResponseData {
   EventUnsubscribe,
   Focused(FocusedData),
   Monitors(MonitorsData),
+  Startup(StartupData),
   TilingDirection(TilingDirectionData),
   Windows(WindowsData),
   Workspaces(WorkspacesData),
@@ -71,6 +72,13 @@ pub struct FocusedData {
 #[serde(rename_all = "camelCase")]
 pub struct MonitorsData {
   pub monitors: Vec<ContainerDto>,
+}
+
+/// Whether the WM is configured to start automatically at logon.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupData {
+  pub enabled: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

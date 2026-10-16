@@ -38,6 +38,13 @@ general:
   # - 'false': Only show windows from the currently shown workspaces.
   show_all_in_taskbar: false
 
+  # Whether to start Wisp automatically when you log in.
+  # - 'null': Leave the OS startup entry untouched. Manage it from the system
+  #   tray or with `wisp startup enable` / `wisp startup disable`.
+  # - 'true': Ensure Wisp starts automatically at logon.
+  # - 'false': Ensure Wisp does not start automatically at logon.
+  start_on_boot: null
+
   # Hyprland-like sliding animation when switching workspaces.
   workspace_animation:
     # Whether the slide is enabled. Set to false for instant switches.
