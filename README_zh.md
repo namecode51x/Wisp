@@ -32,11 +32,10 @@ GlazeWM 让您可以通过键盘驱动的命令轻松组织窗口并即时调整
 - 多显示器支持
 - 针对特定窗口的可自定义规则
 - 简单的一键安装
-- 与 [Zebar](https://github.com/glzr-io/zebar) 状态栏集成
 
 ## 安装
 
-**GlazeWM 的最新版本可通过 [releases](https://github.com/glzr-io/GlazeWM/releases) 下载。** 在安装过程中可以通过复选框选择性安装 Zebar。
+**GlazeWM 的最新版本可通过 [releases](https://github.com/glzr-io/GlazeWM/releases) 下载。**
 
 GlazeWM 也可以通过多个包管理器获得：
 
@@ -234,7 +233,7 @@ gaps:
 ```yaml
 workspaces:
   # 这是工作区的唯一 ID。它用于快捷键命令，如果未提供 `display_name`，
-  # 它也是第三方应用程序（例如 Zebar）中显示的标签。
+  # 它也是第三方应用程序中显示的标签。
   - name: "1"
 
     # 第三方应用程序中使用的工作区标签的可选覆盖。
@@ -264,9 +263,6 @@ window_rules:
 
   - commands: ["ignore"]
     match:
-      # 忽略任何 Zebar 窗口。
-      - window_process: { equals: "zebar" }
-
       # 忽略浏览器的画中画窗口。
       # 注意标题和类都必须匹配才能运行规则。
       - window_title: { regex: "[Pp]icture.in.[Pp]icture" }

@@ -32,11 +32,10 @@ GlazeWM lets you easily organize windows and adjust their layout on the fly by u
 - Multi-monitor support
 - Customizable rules for specific windows
 - Easy one-click installation
-- Integration with [Zebar](https://github.com/glzr-io/zebar) as a status bar
 
 ## Installation
 
-**The latest version of GlazeWM is downloadable via [releases](https://github.com/glzr-io/GlazeWM/releases).** Zebar can optionally be installed as well via a checkbox during installation.
+**The latest version of GlazeWM is downloadable via [releases](https://github.com/glzr-io/GlazeWM/releases).**
 
 GlazeWM is also available through several package managers:
 
@@ -241,7 +240,7 @@ Workspaces need to be predefined via the `workspaces` property in the config fil
 ```yaml
 workspaces:
   # This is the unique ID for the workspace. It's used in keybinding
-  # commands, and is also the label shown in 3rd-party apps (e.g. Zebar) if
+  # commands, and is also the label shown in 3rd-party apps if
   # `display_name` is not provided.
   - name: "1"
 
@@ -272,9 +271,6 @@ window_rules:
 
   - commands: ["ignore"]
     match:
-      # Ignores any Zebar windows.
-      - window_process: { equals: "zebar" }
-
       # Ignores picture-in-picture windows for browsers.
       # Note that *both* the title and class must match for the rule to run.
       - window_title: { regex: "[Pp]icture.in.[Pp]icture" }

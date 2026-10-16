@@ -32,7 +32,7 @@ If not already installed, [install Rust](https://rustup.rs/), then run:
 cargo build && cargo run
 ```
 
-After making your changes, push to your fork and [submit a pull request](https://github.com/glzr-io/zebar/pulls) against the `main` branch. Please try to address only a single feature or fix in the PR so that it's easy to review.
+After making your changes, push to your fork and [submit a pull request](https://github.com/glzr-io/GlazeWM/pulls) against the `main` branch. Please try to address only a single feature or fix in the PR so that it's easy to review.
 
 ### Tips
 
