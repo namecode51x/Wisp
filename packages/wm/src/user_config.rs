@@ -384,7 +384,7 @@ impl UserConfig {
     // `sort_by_cached_key` computes the key once per workspace (O(n)) instead
     // of once per comparison (O(n log n)), and the key lookup is now O(1).
     workspaces.sort_by_cached_key(|workspace| {
-      self.workspace_config_index(&workspace.config().name)
+      self.workspace_config_index(&workspace.name_ref())
     });
   }
 

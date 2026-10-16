@@ -65,6 +65,13 @@ impl Workspace {
     self.0.borrow().config.name == workspace_name
   }
 
+  /// Borrowed name of the workspace as defined in the user config.
+  ///
+  /// Avoids allocating a copy of the name (unlike `config().name`).
+  pub fn name_ref(&self) -> Ref<'_, str> {
+    Ref::map(self.0.borrow(), |inner| inner.config.name.as_str())
+  }
+
   /// Update the underlying config for the workspace.
   pub fn set_config(&self, config: WorkspaceConfig) {
     self.0.borrow_mut().config = config;
