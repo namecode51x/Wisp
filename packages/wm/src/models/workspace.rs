@@ -58,6 +58,13 @@ impl Workspace {
     self.0.borrow().config.clone()
   }
 
+  /// Whether the workspace's configured name matches the given name.
+  ///
+  /// Avoids allocating a copy of the name for comparisons.
+  pub fn has_name(&self, workspace_name: &str) -> bool {
+    self.0.borrow().config.name == workspace_name
+  }
+
   /// Update the underlying config for the workspace.
   pub fn set_config(&self, config: WorkspaceConfig) {
     self.0.borrow_mut().config = config;

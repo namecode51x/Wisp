@@ -106,7 +106,7 @@ fn update_workspace_configs(
       .value
       .workspaces
       .iter()
-      .find(|config| config.name == workspace.config().name)
+      .find(|config| workspace.has_name(&config.name))
       .or_else(|| {
         // When the workspace config is not found, the current name of the
         // workspace has been removed. So, we reassign the first suitable

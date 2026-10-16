@@ -408,7 +408,7 @@ impl WmState {
     // `Vec` first.
     self.root_container.descendants().find_map(|container| {
       let workspace = container.as_workspace().cloned()?;
-      (workspace.config().name == workspace_name).then_some(workspace)
+      workspace.has_name(workspace_name).then_some(workspace)
     })
   }
 
@@ -608,7 +608,36 @@ impl WmState {
   /// Gets the currently focused container. This can either be a window or
   /// a workspace without any descendant windows.
   pub fn focused_container(&self) -> Option<Container> {
-    self.root_container.descendant_focus_order().next()
+    // This runs on every event and every command, so walk the first entry
+    // of each container's child focus order down to a leaf directly instead
+    // of boxing and allocating a stack like `descendant_focus_order` does.
+    // Falls back to that iterator if the focus order is temporarily out of
+    // sync with the children.
+    let root = self.root_container.as_container();
+    let root_id = root.id();
+
+    let mut current = root;
+
+    loop {
+      // A childless container that isn't the root is the focused leaf.
+      if current.id() != root_id && !current.has_children() {
+        return Some(current);
+      }
+
+      let next = {
+        let focus_order = current.borrow_child_focus_order();
+
+        focus_order
+          .iter()
+          .find_map(|id| current.child_by_id(id))
+      };
+
+      let Some(next) = next else {
+        return self.root_container.descendant_focus_order().next();
+      };
+
+      current = next;
+    }
   }
 
   /// Whether at least one client is subscribed to WM events via IPC.
