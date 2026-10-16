@@ -67,7 +67,7 @@ fn main() -> anyhow::Result<()> {
     // event-driven, so 2 threads are plenty.
     let rt = tokio::runtime::Builder::new_multi_thread()
       .worker_threads(2)
-      .thread_name("glazewm")
+      .thread_name("wisp")
       .enable_all()
       .build()?;
     let (event_loop, dispatcher) = EventLoop::new()?;
@@ -142,7 +142,7 @@ async fn start_wm(
     if !dispatcher.has_ax_permission(true) {
       anyhow::bail!(
         "Accessibility permissions are not granted. In System Preferences, \
-         go to Privacy & Security > Accessibility and enable GlazeWM."
+         go to Privacy & Security > Accessibility and enable Wisp."
       );
     }
   }
@@ -461,7 +461,7 @@ fn start_watcher_process() -> anyhow::Result<tokio::process::Child, Error>
   let watcher_path = env::current_exe()?
     .parent()
     .context("Failed to resolve path to the watcher process.")?
-    .join("glazewm-watcher");
+    .join("wisp-watcher");
 
   Command::new(&watcher_path)
     .spawn()

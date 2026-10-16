@@ -7,7 +7,7 @@ edition = "2021"
 path = "src/lib.rs"
 
 [[bin]]
-name = "glazewm-cli"
+name = "wisp-cli"
 path = "src/main.rs"
 
 [build-dependencies]

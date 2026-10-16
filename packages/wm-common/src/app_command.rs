@@ -11,7 +11,7 @@ use crate::TilingDirection;
 const VERSION: &str = env!("VERSION_NUMBER");
 
 #[derive(Clone, Debug, Parser)]
-#[clap(name = "glazewm", author, version = VERSION, about, long_about = None)]
+#[clap(name = "wisp", author, version = VERSION, about, long_about = None)]
 pub enum AppCommand {
   /// Starts the window manager.
   Start {

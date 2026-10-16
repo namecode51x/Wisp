@@ -282,7 +282,7 @@ keybindings:
   - commands: ['close']
     bindings: ['alt+shift+q']
 
-  # Kill GlazeWM process safely.
+  # Kill Wisp process safely.
   - commands: ['wm-exit']
     bindings: ['alt+shift+e']
 

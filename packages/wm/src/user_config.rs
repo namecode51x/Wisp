@@ -43,6 +43,7 @@ impl UserConfig {
 
     let config_path = config_path
       .or_else(|| env::var("GLAZEWM_CONFIG_PATH").ok().map(PathBuf::from))
+      .or_else(|| env::var("WISP_CONFIG_PATH").ok().map(PathBuf::from))
       .unwrap_or(default_config_path);
 
     let (config_value, config_str) = Self::read(&config_path)?;

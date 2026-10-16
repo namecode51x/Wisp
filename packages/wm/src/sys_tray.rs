@@ -188,7 +188,7 @@ impl SystemTray {
 
     let tray_icon = TrayIconBuilder::new()
       .with_menu(Box::new(tray_menu))
-      .with_tooltip(format!("GlazeWM v{}", env!("VERSION_NUMBER")))
+      .with_tooltip(format!("Wisp v{}", env!("VERSION_NUMBER")))
       .with_icon(icon)
       .build()?;
 
@@ -286,14 +286,16 @@ fn auto_launch_instance() -> anyhow::Result<AutoLaunch> {
 
   #[cfg(target_os = "windows")]
   let instance = {
-    let args = ["--boot"];
-    AutoLaunch::new("GlazeWM", &exe_path, &args)
+    // `start` is required: without it, clap rejects the top-level `--boot`
+    // flag and the WM fails to launch at logon.
+    let args = ["start", "--boot"];
+    AutoLaunch::new("Wisp", &exe_path, &args)
   };
 
   #[cfg(target_os = "macos")]
   let instance = {
     let args: [&str; 0] = [];
-    AutoLaunch::new("GlazeWM", &exe_path, false, &args)
+    AutoLaunch::new("Wisp", &exe_path, false, &args)
   };
 
   Ok(instance)
