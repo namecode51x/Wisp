@@ -669,17 +669,11 @@ fn apply_border_effect(
     None
   };
 
+  // Single apply on purpose: the old 50ms delayed re-apply doubled DWM
+  // work + spawned a task on every focus change for windows that
+  // overwrite their own border (rare). Keeps focus switches fast and
+  // idle CPU at zero.
   _ = window.native().set_border_color(border_color);
-
-  let native = window.native().clone();
-  let border_color = border_color.cloned();
-
-  // Re-apply border color after a short delay to better handle
-  // windows that change it themselves.
-  tokio::task::spawn(async move {
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    _ = native.set_border_color(border_color.as_ref());
-  });
 }
 
 #[cfg(target_os = "windows")]

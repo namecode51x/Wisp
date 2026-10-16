@@ -388,12 +388,13 @@ fn apply_low_impact_process_mode() {
       {
         use windows::Win32::System::Threading::{
           SetProcessInformation, ProcessPowerThrottling,
-          PROCESS_POWER_THROTTLING_STATE,
+          PROCESS_POWER_THROTTLING_CURRENT_VERSION,
           PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+          PROCESS_POWER_THROTTLING_STATE,
         };
 
         let state = PROCESS_POWER_THROTTLING_STATE {
-          Version: PROCESS_POWER_THROTTLING_STATE::VERSION_1,
+          Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
           ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
           StateMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
         };

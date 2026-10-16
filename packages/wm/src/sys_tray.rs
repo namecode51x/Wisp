@@ -277,15 +277,24 @@ impl SystemTray {
 
 /// Creates a new [`AutoLaunch`] instance for managing auto-launch at
 /// system startup.
+///
+/// On Windows the entry passes `--boot` so logon starts use delayed
+/// low-impact mode (10s delay + below-normal priority + eco mode),
+/// keeping boot fast.
 fn auto_launch_instance() -> anyhow::Result<AutoLaunch> {
   let exe_path = std::env::current_exe()?.to_string_lossy().to_string();
-  let args: [&str; 0] = [];
 
   #[cfg(target_os = "windows")]
-  let instance = AutoLaunch::new("GlazeWM", &exe_path, &args);
+  let instance = {
+    let args = ["--boot"];
+    AutoLaunch::new("GlazeWM", &exe_path, &args)
+  };
 
   #[cfg(target_os = "macos")]
-  let instance = AutoLaunch::new("GlazeWM", &exe_path, false, &args);
+  let instance = {
+    let args: [&str; 0] = [];
+    AutoLaunch::new("GlazeWM", &exe_path, false, &args)
+  };
 
   Ok(instance)
 }
