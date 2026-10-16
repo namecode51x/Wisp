@@ -143,12 +143,17 @@ impl IpcServer {
       iter::once("").chain(message.split_whitespace()),
     );
 
+    // Whether the command acknowledges itself (see `sub`).
+    let sends_own_response =
+      matches!(app_command.as_ref(), Ok(AppCommand::Sub { .. }));
+
     let response_data =
       app_command
         .map_err(anyhow::Error::msg)
         .and_then(|app_command| {
           self.handle_app_command(
             app_command,
+            &message,
             response_tx,
             disconnection_tx,
             wm,
@@ -156,20 +161,26 @@ impl IpcServer {
           )
         });
 
-    // Respond to the client with the result of the command.
-    response_tx
-      .send(Self::to_client_response_msg(message, response_data)?)
-      .map_err(|err| {
-        anyhow::anyhow!("Failed to send response: {}", err)
-      })?;
+    // `sub` acknowledges itself (before replaying initial state), so skip
+    // the generic response for it.
+    if !sends_own_response {
+      // Respond to the client with the result of the command.
+      response_tx
+        .send(Self::to_client_response_msg(message, response_data)?)
+        .map_err(|err| {
+          anyhow::anyhow!("Failed to send response: {}", err)
+        })?;
+    }
 
     Ok(())
   }
 
+  #[allow(clippy::too_many_arguments)]
   #[allow(clippy::too_many_lines)]
   fn handle_app_command(
     &self,
     app_command: AppCommand,
+    client_message: &str,
     response_tx: &mpsc::UnboundedSender<Message>,
     disconnection_tx: &broadcast::Sender<()>,
     wm: &mut WindowManager,
@@ -261,12 +272,51 @@ impl IpcServer {
         let subscription_id = Uuid::new_v4();
         info!("New event subscription {}: {:?}", subscription_id, events);
 
+        // Acknowledge the subscription before replaying initial state, so
+        // that the client's `client_response` sees the ack before any
+        // event frames (it discards events received before the ack).
+        response_tx
+          .send(Self::to_client_response_msg(
+            client_message.to_string(),
+            Ok(ClientResponseData::EventSubscribe(EventSubscribeData {
+              subscription_id,
+            })),
+          )?)?;
+
         let response_tx = response_tx.clone();
         let mut event_rx = self.event_tx.subscribe();
         let mut unsubscribe_rx = self.unsubscribe_tx.subscribe();
         let mut disconnection_rx = disconnection_tx.subscribe();
 
+        // Replay current state to the new subscriber before streaming live
+        // events, so it can build its initial state without a separate
+        // `query`.
+        let initial_events = Self::initial_state_events(wm);
+
         task::spawn(async move {
+          for event in initial_events {
+            let event_type = IpcServer::event_type(&event);
+
+            if !events.contains(&event_type)
+              && !events.contains(&SubscribableEvent::All)
+            {
+              continue;
+            }
+
+            let send_result = Self::to_event_subscription_msg(
+              subscription_id,
+              event,
+            )
+            .and_then(|event_msg| {
+              response_tx.send(event_msg).map_err(anyhow::Error::from)
+            });
+
+            if let Err(err) = send_result {
+              warn!("Error replaying initial WM state: {}", err);
+              break;
+            }
+          }
+
           loop {
             tokio::select! {
               Ok(()) = disconnection_rx.recv() => {
@@ -354,8 +404,9 @@ impl IpcServer {
     Ok(Message::Text(message_json.into()))
   }
 
-  pub fn process_event(&mut self, event: WmEvent) -> anyhow::Result<()> {
-    let event_type = match event {
+  /// Maps a `WmEvent` to its subscribable event type.
+  fn event_type(event: &WmEvent) -> SubscribableEvent {
+    match event {
       WmEvent::ApplicationExiting => SubscribableEvent::ApplicationExiting,
       WmEvent::BindingModesChanged { .. } => {
         SubscribableEvent::BindingModesChanged
@@ -374,6 +425,9 @@ impl IpcServer {
         SubscribableEvent::UserConfigChanged
       }
       WmEvent::WindowManaged { .. } => SubscribableEvent::WindowManaged,
+      WmEvent::WindowTitleChanged { .. } => {
+        SubscribableEvent::WindowTitleChanged
+      }
       WmEvent::WindowUnmanaged { .. } => {
         SubscribableEvent::WindowUnmanaged
       }
@@ -387,7 +441,56 @@ impl IpcServer {
         SubscribableEvent::WorkspaceUpdated
       }
       WmEvent::PauseChanged { .. } => SubscribableEvent::PauseChanged,
-    };
+    }
+  }
+
+  /// Builds the current state as a list of events.
+  ///
+  /// These are replayed to new subscribers so that they don't need to run a
+  /// separate `query` to build their initial state (like Hyprland's socket2
+  /// clients get on connect).
+  fn initial_state_events(wm: &WindowManager) -> Vec<WmEvent> {
+    let mut events = Vec::new();
+
+    for monitor in wm.state.monitors() {
+      if let Ok(dto) = monitor.to_dto() {
+        events.push(WmEvent::MonitorAdded {
+          added_monitor: dto,
+        });
+      }
+    }
+
+    for workspace in wm.state.workspaces() {
+      if let Ok(dto) = workspace.to_dto() {
+        events.push(WmEvent::WorkspaceActivated {
+          activated_workspace: dto,
+        });
+      }
+    }
+
+    if let Some(focused) = wm.state.focused_container() {
+      if let Ok(dto) = focused.to_dto() {
+        events.push(WmEvent::FocusChanged {
+          focused_container: dto,
+        });
+      }
+    }
+
+    if !wm.state.binding_modes.is_empty() {
+      events.push(WmEvent::BindingModesChanged {
+        new_binding_modes: wm.state.binding_modes.clone(),
+      });
+    }
+
+    if wm.state.is_paused {
+      events.push(WmEvent::PauseChanged { is_paused: true });
+    }
+
+    events
+  }
+
+  pub fn process_event(&mut self, event: WmEvent) -> anyhow::Result<()> {
+    let event_type = Self::event_type(&event);
 
     self
       .event_tx

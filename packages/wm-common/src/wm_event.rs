@@ -46,6 +46,9 @@ pub enum WmEvent {
   WindowManaged {
     managed_window: ContainerDto,
   },
+  WindowTitleChanged {
+    window: ContainerDto,
+  },
   WindowUnmanaged {
     unmanaged_id: Uuid,
     unmanaged_handle: isize,

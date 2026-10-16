@@ -47,6 +47,25 @@ general:
     # Duration in milliseconds (clamped to 80..500). 200 is fluid.
     duration_ms: 200
 
+  # Whether to automatically re-read the config file when it changes on
+  # disk. Saves a manual `wm-reload-config` while tweaking the config.
+  auto_reload_config: true
+
+  # Whether an active binding mode's keybindings *replace* the default
+  # keybindings (`true`) or are *layered* on top of them (`false`).
+  # Layering keeps your global shortcuts (focus, move, etc.) usable while a
+  # mode such as `resize` is active. Mode keybindings win on conflicts.
+  binding_modes_replace: false
+
+  # Toggleable scratchpad (a.k.a. special) workspace, like Hyprland's
+  # `special:scratchpad`. Send a window there with `send-to-scratchpad` and
+  # show/hide it from anywhere with `toggle-scratchpad`.
+  scratchpad:
+    # Name of the workspace used as the scratchpad. It must also be defined
+    # under `workspaces:`. `keep_alive: true` is recommended so it's never
+    # destroyed when emptied.
+    workspace: 'scratchpad'
+
 gaps:
   # Whether to scale the gaps with the DPI of the monitor.
   scale_with_dpi: true
@@ -144,6 +163,10 @@ workspaces:
   - name: '7'
   - name: '8'
   - name: '9'
+  # Scratchpad (special) workspace. Never auto-focused; only shown on demand
+  # via `toggle-scratchpad`. `keep_alive: true` keeps it around when empty.
+  - name: 'scratchpad'
+    keep_alive: true
 
 window_rules:
   - commands: ['ignore']
@@ -286,6 +309,18 @@ keybindings:
   # Focus the workspace that last had focus.
   - commands: ['focus --recent-workspace']
     bindings: ['alt+d']
+
+  # Return focus to the previously focused window (alt-tab style).
+  - commands: ['focus --last-window']
+    bindings: ['alt+tab']
+
+  # Send the focused window to the hidden scratchpad (special) workspace.
+  - commands: ['send-to-scratchpad']
+    bindings: ['alt+shift+grave']
+
+  # Show/hide the scratchpad workspace from anywhere.
+  - commands: ['toggle-scratchpad']
+    bindings: ['alt+grave']
 
   # Change focus to a workspace defined in `workspaces` config.
   - commands: ['focus --workspace 1']

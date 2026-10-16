@@ -334,7 +334,7 @@ impl_key_parsing! {
   Ctrl => ["ctrl", "control"],
   Alt => ["alt", "menu"],
   Shift => ["shift"],
-  Win => ["win"],
+  Win => ["win", "super", "meta"],
   LCmd => ["lcmd"],
   RCmd => ["rcmd"],
   LCtrl => ["lctrl"],
@@ -402,7 +402,7 @@ impl_key_parsing! {
   // OEM keys
   OemSemicolon => ["oem_semicolon"],
   OemQuestion => ["oem_question"],
-  OemTilde => ["oem_tilde"],
+  OemTilde => ["oem_tilde", "grave", "backtick"],
   OemOpenBrackets => ["oem_open_brackets"],
   OemPipe => ["oem_pipe"],
   OemCloseBrackets => ["oem_close_brackets"],

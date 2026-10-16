@@ -152,6 +152,7 @@ pub enum SubscribableEvent {
   TilingDirectionChanged,
   UserConfigChanged,
   WindowManaged,
+  WindowTitleChanged,
   WindowUnmanaged,
   WorkspaceActivated,
   WorkspaceDeactivated,
@@ -218,6 +219,9 @@ pub enum InvokeCommand {
     #[clap(required = true, trailing_var_arg = true)]
     command: Vec<String>,
   },
+  /// Sends the focused window to the scratchpad (special) workspace and
+  /// hides it.
+  SendToScratchpad,
   // Reuse `InvokeResizeCommand` struct.
   Size(InvokeResizeCommand),
   ToggleFloating {
@@ -235,6 +239,8 @@ pub enum InvokeCommand {
     maximized: Option<bool>,
   },
   ToggleMinimized,
+  /// Shows or hides the scratchpad (special) workspace.
+  ToggleScratchpad,
   ToggleTiling,
   ToggleTilingDirection,
   SetTilingDirection {
@@ -350,6 +356,10 @@ pub struct InvokeFocusCommand {
 
   #[clap(long)]
   pub recent_workspace: bool,
+
+  /// Focus the most recently focused window from a different container.
+  #[clap(long)]
+  pub last_window: bool,
 }
 
 #[derive(Args, Clone, Debug, PartialEq, Serialize)]

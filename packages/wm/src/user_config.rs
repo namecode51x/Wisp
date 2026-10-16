@@ -307,14 +307,18 @@ impl UserConfig {
   ) -> Option<&WorkspaceConfig> {
     let inactive_configs =
       self.inactive_workspace_configs(active_workspaces);
+    let scratchpad = &self.value.general.scratchpad.workspace;
 
     inactive_configs.into_iter().find(|&config| {
-      config
-        .bind_to_monitor
-        .as_ref()
-        .is_some_and(|monitor_index| {
-          monitor.index() == *monitor_index as usize
-        })
+      // Never auto-activate the scratchpad workspace; it's only shown on
+      // demand via the scratchpad commands.
+      config.name != *scratchpad
+        && config
+          .bind_to_monitor
+          .as_ref()
+          .is_some_and(|monitor_index| {
+            monitor.index() == *monitor_index as usize
+          })
     })
   }
 
@@ -326,11 +330,18 @@ impl UserConfig {
   ) -> Option<&WorkspaceConfig> {
     let inactive_configs =
       self.inactive_workspace_configs(active_workspaces);
+    let scratchpad = &self.value.general.scratchpad.workspace;
 
-    inactive_configs
+    // Never auto-activate the scratchpad workspace.
+    let available = inactive_configs
+      .into_iter()
+      .filter(|config| config.name != *scratchpad)
+      .collect::<Vec<_>>();
+
+    available
       .iter()
       .find(|config| config.bind_to_monitor.is_none())
-      .or(inactive_configs.first())
+      .or(available.first())
       .copied()
   }
 
@@ -354,6 +365,14 @@ impl UserConfig {
   /// Keybinding configs that should be active for the current binding mode
   /// and pause state.
   ///
+  /// By default (`general.binding_modes_replace: false`), an active binding
+  /// mode's keybindings are *layered* on top of the default keybindings, so
+  /// global shortcuts stay usable while a mode is active. Mode keybindings
+  /// are appended last and therefore take precedence on conflicts.
+  ///
+  /// When `general.binding_modes_replace` is `true`, an active binding mode
+  /// *replaces* the default keybindings (legacy behavior).
+  ///
   /// When paused, only the configs with `InvokeCommand::WmTogglePause` are
   /// returned so that unpausing remains possible.
   pub fn active_keybinding_configs(
@@ -361,12 +380,20 @@ impl UserConfig {
     binding_modes: &[wm_common::BindingModeConfig],
     is_paused: bool,
   ) -> impl Iterator<Item = KeybindingConfig> {
-    let source_configs = if let Some(first_mode) = binding_modes.first() {
-      &first_mode.keybindings
+    let source_configs = if self.value.general.binding_modes_replace {
+      if let Some(first_mode) = binding_modes.first() {
+        first_mode.keybindings.clone()
+      } else {
+        self.value.keybindings.clone()
+      }
     } else {
-      &self.value.keybindings
-    }
-    .clone();
+      // Layer: defaults first, then mode keybindings (mode wins on ties).
+      let mut configs = self.value.keybindings.clone();
+      for binding_mode in binding_modes {
+        configs.extend(binding_mode.keybindings.iter().cloned());
+      }
+      configs
+    };
 
     source_configs.into_iter().filter(move |kb| {
       if is_paused {
@@ -376,5 +403,14 @@ impl UserConfig {
         true
       }
     })
+  }
+
+  /// Returns the last modification time of the config file, if available.
+  ///
+  /// Used by the auto-reload watcher to detect changes on disk.
+  pub fn modified_time(&self) -> Option<std::time::SystemTime> {
+    fs::metadata(&self.path)
+      .ok()
+      .and_then(|metadata| metadata.modified().ok())
   }
 }

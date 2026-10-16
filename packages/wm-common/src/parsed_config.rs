@@ -69,6 +69,7 @@ impl Default for GapsConfig {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all(serialize = "camelCase"))]
+#[allow(clippy::struct_excessive_bools)]
 pub struct GeneralConfig {
   /// Config for automatically moving the cursor.
   pub cursor_jump: CursorJumpConfig,
@@ -99,6 +100,20 @@ pub struct GeneralConfig {
 
   /// Config for Hyprland-like workspace switch animation.
   pub workspace_animation: WorkspaceAnimationConfig,
+
+  /// Whether to automatically re-read the config file when it changes on
+  /// disk. Saves a manual `wm-reload-config` when tweaking the config.
+  pub auto_reload_config: bool,
+
+  /// Whether an active binding mode's keybindings *replace* the default
+  /// keybindings (`true`) or are *layered* on top of them (`false`).
+  ///
+  /// Layering keeps global keybindings usable while a mode (e.g.
+  /// `resize`) is active. Mode keybindings take precedence on conflicts.
+  pub binding_modes_replace: bool,
+
+  /// Config for the toggleable scratchpad (special) workspace.
+  pub scratchpad: ScratchpadConfig,
 }
 
 impl Default for GeneralConfig {
@@ -122,6 +137,28 @@ impl Default for GeneralConfig {
       },
       show_all_in_taskbar: false,
       workspace_animation: WorkspaceAnimationConfig::default(),
+      auto_reload_config: true,
+      binding_modes_replace: false,
+      scratchpad: ScratchpadConfig::default(),
+    }
+  }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct ScratchpadConfig {
+  /// Name of the workspace used as the scratchpad.
+  ///
+  /// This workspace must also be defined under `workspaces` (ideally with
+  /// `keep_alive: true` and last in the list) so that it can be activated
+  /// on demand and is never auto-focused.
+  pub workspace: String,
+}
+
+impl Default for ScratchpadConfig {
+  fn default() -> Self {
+    Self {
+      workspace: "scratchpad".to_string(),
     }
   }
 }

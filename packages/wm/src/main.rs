@@ -212,6 +212,14 @@ async fn start_wm(
   cleanup_interval
     .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
+  // Config auto-reload watcher. A cheap mtime poll (no extra deps); only
+  // triggers a reload when the config file actually changes on disk.
+  let mut config_watch_interval =
+    tokio::time::interval(Duration::from_millis(1000));
+  config_watch_interval
+    .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+  let mut last_config_modified = config.modified_time();
+
   loop {
     let res = tokio::select! {
       _ = signal::ctrl_c() => {
@@ -248,6 +256,27 @@ async fn start_wm(
         } else {
           wm.state.cleanup_invalid_windows(&config)
         }
+      },
+      _ = config_watch_interval.tick() => {
+        if config.value.general.auto_reload_config {
+          let modified = config.modified_time();
+          if modified != last_config_modified {
+            last_config_modified = modified;
+            tracing::info!("Config change detected on disk; reloading.");
+
+            match wm.process_commands(
+              &vec![InvokeCommand::WmReloadConfig],
+              None,
+              &mut config,
+            ) {
+              Ok(_) => tracing::info!("Config auto-reloaded."),
+              Err(err) => {
+                tracing::warn!("Config auto-reload failed: {err}");
+              }
+            }
+          }
+        }
+        Ok(())
       },
       Some((
         message,
@@ -299,6 +328,12 @@ async fn start_wm(
           )?;
         }
 
+        // Keep the auto-reload watcher in sync with manual reloads so it
+        // doesn't redundantly reload right after.
+        if matches!(wm_event, WmEvent::UserConfigChanged { .. }) {
+          last_config_modified = config.modified_time();
+        }
+
         if let Err(err) = ipc_server.process_event(wm_event) {
           tracing::error!("{:?}", err);
         }
@@ -306,11 +341,15 @@ async fn start_wm(
         Ok(())
       },
       Some(()) = tray.config_reload_rx.recv() => {
-        wm.process_commands(
-          &vec![InvokeCommand::WmReloadConfig],
-          None,
-          &mut config,
-        ).map(|_| ())
+        let res = wm
+          .process_commands(
+            &vec![InvokeCommand::WmReloadConfig],
+            None,
+            &mut config,
+          )
+          .map(|_| ());
+        last_config_modified = config.modified_time();
+        res
       },
     };
 

@@ -89,6 +89,9 @@ pub fn run_batched_animation(
     let start_time = Instant::now();
     let mut next_frame = start_time;
 
+    // Reused across frames to avoid a per-frame heap allocation.
+    let mut frames: Vec<Rect> = Vec::with_capacity(tracks.len());
+
     loop {
       let elapsed = start_time.elapsed();
       if elapsed >= duration {
@@ -98,7 +101,7 @@ pub fn run_batched_animation(
       let progress =
         (elapsed.as_secs_f64() / duration.as_secs_f64()).clamp(0.0, 1.0);
 
-      move_tracks(tracks, ease_out_cubic(progress))?;
+      move_tracks(tracks, ease_out_cubic(progress), &mut frames)?;
 
       // Pace to the next 60fps deadline. If a frame ran long, reset
       // the deadline instead of trying to catch up.
@@ -111,7 +114,7 @@ pub fn run_batched_animation(
       }
     }
 
-    move_tracks(tracks, 1.0)?;
+    move_tracks(tracks, 1.0, &mut frames)?;
 
     Ok(())
   }
@@ -129,11 +132,15 @@ pub fn run_batched_animation(
 fn move_tracks(
   tracks: &[SlideTrack],
   eased_progress: f64,
+  frames: &mut Vec<Rect>,
 ) -> anyhow::Result<()> {
-  let frames: Vec<Rect> = tracks
-    .iter()
-    .map(|(_, start, end)| interpolate_rect(start, end, eased_progress))
-    .collect();
+  // Reuse the caller's buffer instead of allocating a new frame vec.
+  frames.clear();
+  frames.extend(
+    tracks
+      .iter()
+      .map(|(_, start, end)| interpolate_rect(start, end, eased_progress)),
+  );
 
   let entries: Vec<(&NativeWindow, &Rect)> = tracks
     .iter()
