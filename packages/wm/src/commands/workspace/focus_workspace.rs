@@ -141,9 +141,14 @@ pub fn focus_workspace(
 /// - Empty sides animate single-sided instead of skipping, so switching
 ///   to/from an empty workspace still slides.
 ///
-/// Fullscreen and always-on-top windows use the normal immediate switch
-/// because moving them through a transition can disrupt their native
-/// z-order or fullscreen behavior.
+/// Fullscreen windows use the normal immediate switch because moving them
+/// through a transition can disrupt their native z-order or fullscreen
+/// behavior. Floating windows don't slide at all: they are overlays whose
+/// position is owned by the user, and sliding them off-screen would
+/// overwrite that placement (the OS move notification is mistaken for a
+/// user move), leaving them stranded off-screen. They are hidden/shown
+/// with their workspace instead, which still keeps the animation playing
+/// when a workspace holds a floating overlay.
 fn animate_workspace_transition(
   source_workspace: &crate::models::Workspace,
   target_workspace: &crate::models::Workspace,
@@ -224,6 +229,18 @@ fn animate_workspace_transition(
     focused_window_id,
     config,
   )?;
+
+  // Floating windows don't slide, so hide the outgoing ones before the
+  // animation starts; otherwise they'd sit on top of the incoming
+  // workspace for the whole transition.
+  for transition_window in &transition_windows {
+    if !transition_window.is_incoming && transition_window.is_floating {
+      if let Err(err) = transition_window.native.set_cloaked(true) {
+        tracing::debug!("Failed to cloak outgoing floating window: {err}");
+      }
+    }
+  }
+
   run_workspace_animation(
     &transition_windows,
     Duration::from_millis(duration_ms),
@@ -259,6 +276,7 @@ struct TransitionWindow {
   start: Rect,
   end: Rect,
   is_incoming: bool,
+  is_floating: bool,
 }
 
 #[cfg(target_os = "windows")]
@@ -266,28 +284,29 @@ struct TransitionWindow {
 /// to transition.
 fn workspace_windows(
   workspace: &crate::models::Workspace,
-) -> anyhow::Result<Option<Vec<(NativeWindow, Rect)>>> {
+) -> anyhow::Result<Option<Vec<(NativeWindow, Rect, bool)>>> {
   let mut windows = Vec::new();
   for window in workspace
     .descendants()
     .filter_map(|container| container.as_window_container().ok())
   {
-    match window.state() {
+    let is_floating = match window.state() {
       // Fullscreen windows are governed natively; sliding them can break
       // their z-order/fullscreen state, so the transition falls back to
       // the normal immediate switch.
       WindowState::Fullscreen(_) => return Ok(None),
       WindowState::Minimized => continue,
-      // Floating windows (including always-on-top ones) slide with the
-      // rest. This keeps the animation playing on workspaces that hold a
-      // floating overlay instead of silently skipping it.
-      WindowState::Tiling | WindowState::Floating(_) => {}
-    }
+      // Floating windows keep their user-owned placement and are only
+      // hidden/shown with their workspace (see the notes on
+      // `animate_workspace_transition`).
+      WindowState::Floating(_) => true,
+      WindowState::Tiling => false,
+    };
 
     let rect = window
       .to_rect()?
       .apply_delta(&window.total_border_delta()?, None);
-    windows.push((window.native().clone(), rect));
+    windows.push((window.native().clone(), rect, is_floating));
   }
 
   Ok(Some(windows))
@@ -302,8 +321,8 @@ fn workspace_windows(
 /// sliding left). Windows meet exactly edge-to-edge and never overlap,
 /// which is what makes Hyprland slides read as clean instead of messy.
 fn build_transition_windows(
-  source_windows: Vec<(NativeWindow, Rect)>,
-  target_windows: Vec<(NativeWindow, Rect)>,
+  source_windows: Vec<(NativeWindow, Rect, bool)>,
+  target_windows: Vec<(NativeWindow, Rect, bool)>,
   slide_direction: i32,
   monitor_width: i32,
 ) -> Vec<TransitionWindow> {
@@ -312,20 +331,31 @@ fn build_transition_windows(
 
   source_windows
     .into_iter()
-    .map(|(native, rect)| TransitionWindow {
+    .map(|(native, rect, is_floating)| TransitionWindow {
       native,
-      start: rect.clone(),
-      end: translate_horizontally(&rect, outgoing_offset),
+      // Floating windows keep their placement; only tiled windows slide.
+      end: if is_floating {
+        rect.clone()
+      } else {
+        translate_horizontally(&rect, outgoing_offset)
+      },
+      start: rect,
       is_incoming: false,
+      is_floating,
     })
-    .chain(target_windows.into_iter().map(|(native, rect)| {
-      TransitionWindow {
+    .chain(target_windows.into_iter().map(
+      |(native, rect, is_floating)| TransitionWindow {
         native,
-        start: translate_horizontally(&rect, incoming_offset),
+        start: if is_floating {
+          rect.clone()
+        } else {
+          translate_horizontally(&rect, incoming_offset)
+        },
         end: rect,
         is_incoming: true,
-      }
-    }))
+        is_floating,
+      },
+    ))
     .collect()
 }
 
@@ -402,6 +432,12 @@ fn prepare_transition_windows(
       continue;
     }
 
+    // Floating windows don't slide - they're revealed by the follow-up
+    // redraw once the slide has finished, so leave them hidden here.
+    if transition_window.is_floating {
+      continue;
+    }
+
     if config.value.general.hide_method == HideMethod::Cloak {
       transition_window.native.set_cloaked(false)?;
       if !config.value.general.show_all_in_taskbar {
@@ -424,6 +460,9 @@ fn run_workspace_animation(
 ) -> anyhow::Result<()> {
   let tracks: Vec<SlideTrack> = transition_windows
     .iter()
+    // Floating windows don't slide; moving them would overwrite their
+    // user-owned placement via the follow-up move notification.
+    .filter(|window| !window.is_floating)
     .map(|window| (&window.native, &window.start, &window.end))
     .collect();
 
