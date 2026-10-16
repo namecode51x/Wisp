@@ -27,6 +27,41 @@ use crate::{
   wm::WindowManager,
 };
 
+/// Clears the handle-inheritance flag on the IPC listening socket.
+///
+/// Windows child processes inherit inheritable handles. The watcher process is
+/// spawned after the socket is bound, so without this it inherits the
+/// listener. If the watcher then outlives the WM, the port stays bound and the
+/// next WM start fails with "Only one usage of each socket address"
+/// (`os error 10048`).
+#[cfg(target_os = "windows")]
+fn make_socket_non_inheritable(socket: &TcpListener) {
+  use std::os::windows::io::AsRawSocket;
+
+  #[link(name = "kernel32")]
+  extern "system" {
+    fn SetHandleInformation(
+      h_object: isize,
+      dw_mask: u32,
+      dw_flags: u32,
+    ) -> i32;
+  }
+
+  // `HANDLE_FLAG_INHERIT`.
+  const HANDLE_FLAG_INHERIT: u32 = 0x1;
+
+  // SAFETY: `SetHandleInformation` only modifies the flags of the given,
+  // still-alive handle. On failure inheritance is simply left unchanged, which
+  // matches the previous behavior.
+  unsafe {
+    SetHandleInformation(
+      socket.as_raw_socket() as isize,
+      HANDLE_FLAG_INHERIT,
+      0,
+    );
+  }
+}
+
 pub struct IpcServer {
   abort_handle: task::AbortHandle,
   pub message_rx: mpsc::UnboundedReceiver<(
@@ -51,6 +86,12 @@ impl IpcServer {
 
     let server_addr = format!("127.0.0.1:{DEFAULT_IPC_PORT}");
     let server = TcpListener::bind(server_addr.clone()).await?;
+
+    // Keep the listener out of any child process' handle table so a watcher
+    // that outlives the WM can't hold the port hostage.
+    #[cfg(target_os = "windows")]
+    make_socket_non_inheritable(&server);
+
     info!("IPC server started on: '{}'.", server_addr);
 
     let task = task::spawn(async move {
