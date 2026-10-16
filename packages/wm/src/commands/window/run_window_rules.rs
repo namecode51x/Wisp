@@ -1,5 +1,5 @@
 use tracing::info;
-use wm_common::WindowRuleEvent;
+use wm_common::{InvokeCommand, WindowRuleEvent};
 
 use crate::{
   models::WindowContainer,
@@ -26,6 +26,23 @@ pub fn run_window_rules(
     info!("Running window rule with commands: {:?}.", rule.commands);
 
     for command in &rule.commands {
+      // Transient dialogs (file pickers, save/download confirmations, modal
+      // prompts) must stay on the workspace where they were opened, next to
+      // the window that owns them. Window rules are matched by process, so a
+      // rule like `move --workspace 9` meant for the parent app also matches
+      // its dialogs. Moving a dialog to another workspace makes it vanish
+      // from the current one; and when the dialog is already on the target
+      // workspace, `toggle_workspace_on_refocus` would relocate it to a
+      // completely unrelated (recent) workspace.
+      if matches!(command, InvokeCommand::Move(_))
+        && is_transient_dialog(&subject_window)
+      {
+        info!(
+          "Skipping move command for transient dialog: {subject_window}."
+        );
+        continue;
+      }
+
       WindowManager::run_command(
         command,
         subject_window.clone().into(),
@@ -57,4 +74,36 @@ pub fn run_window_rules(
   }
 
   Ok(Some(subject_window))
+}
+
+/// Whether the window is a transient dialog, i.e. a top-level window that is
+/// owned by another window, or that uses the standard Windows dialog class
+/// (`#32770`). This includes file pickers and save/download confirmations.
+///
+/// # Platform-specific
+///
+/// This is only implemented on Windows. Always returns `false` on other
+/// platforms.
+fn is_transient_dialog(window: &WindowContainer) -> bool {
+  #[cfg(target_os = "windows")]
+  {
+    use wm_platform::NativeWindowWindowsExt;
+
+    let native_window = window.native();
+
+    if native_window.has_owner_window() {
+      return true;
+    }
+
+    return native_window
+      .class_name()
+      .map(|class_name| class_name == "#32770")
+      .unwrap_or(false);
+  }
+
+  #[cfg(not(target_os = "windows"))]
+  {
+    let _ = window;
+    false
+  }
 }
