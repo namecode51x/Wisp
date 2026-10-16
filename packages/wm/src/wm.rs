@@ -22,7 +22,8 @@ use crate::{
     },
     general::{
       cycle_focus, disable_binding_mode, enable_binding_mode,
-      platform_sync, reload_config, shell_exec, toggle_pause,
+      platform_sync, reload_config, send_to_scratchpad, shell_exec,
+      toggle_pause, toggle_scratchpad,
     },
     monitor::focus_monitor,
     window::{
@@ -65,6 +66,7 @@ impl WindowManager {
 
     let mut state = WmState::new(dispatcher, event_tx, exit_tx);
     state.populate(config)?;
+    state.update_focus_history();
 
     Ok(Self {
       event_rx,
@@ -147,6 +149,8 @@ impl WindowManager {
       platform_sync(state, config)?;
     }
 
+    state.update_focus_history();
+
     Ok(())
   }
 
@@ -178,6 +182,8 @@ impl WindowManager {
     if state.pending_sync.has_changes() {
       platform_sync(state, config)?;
     }
+
+    state.update_focus_history();
 
     Ok(new_subject_container_id)
   }
@@ -326,6 +332,12 @@ impl WindowManager {
             state,
             config,
           )?;
+        }
+
+        if args.last_window {
+          if let Some(target) = state.last_focused_window() {
+            focus_container_by_id(&target.id(), state)?;
+          }
         }
 
         Ok(())
@@ -630,6 +642,9 @@ impl WindowManager {
         hide_window,
         command,
       } => shell_exec(&command.join(" "), *hide_window, state),
+      InvokeCommand::SendToScratchpad => {
+        send_to_scratchpad(state, config)
+      }
       InvokeCommand::Size(args) => {
         match subject_container.as_window_container() {
           Ok(window) => set_window_size(
@@ -717,6 +732,7 @@ impl WindowManager {
           _ => Ok(()),
         }
       }
+      InvokeCommand::ToggleScratchpad => toggle_scratchpad(state, config),
       InvokeCommand::ToggleTiling => {
         match subject_container.as_window_container() {
           Ok(window) => {

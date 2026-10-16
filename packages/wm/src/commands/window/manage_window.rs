@@ -166,8 +166,12 @@ fn create_window(
     .context("No nearest workspace.")?;
 
   let gaps_config = config.value.gaps.clone();
-  let window_state =
-    window_state_to_create(&native_properties, &nearest_monitor, config)?;
+  let window_state = window_state_to_create(
+    &native_window,
+    &native_properties,
+    &nearest_monitor,
+    config,
+  )?;
 
   // Attach the new window as the first child of the target parent (if
   // provided), otherwise, use Hyprland-like smart placement to find the
@@ -264,12 +268,30 @@ fn create_window(
 ///
 /// Note that maximized windows are initialized as tiling.
 fn window_state_to_create(
+  native_window: &NativeWindow,
   native_properties: &NativeWindowProperties,
   nearest_monitor: &Monitor,
   config: &UserConfig,
 ) -> anyhow::Result<WindowState> {
   if native_properties.is_minimized {
     return Ok(WindowState::Minimized);
+  }
+
+  // Transient dialogs - top-level windows owned by another window (and with
+  // a caption, otherwise they're ignored earlier) - default to floating and
+  // always-on-top. Temporary windows such as file pickers, save/download
+  // confirmations and modal prompts then stay centered and visible instead
+  // of being tiled away or hidden behind the window that owns them.
+  #[cfg(target_os = "windows")]
+  {
+    use wm_platform::NativeWindowWindowsExt;
+
+    if native_window.has_owner_window() {
+      let mut floating =
+        config.value.window_behavior.state_defaults.floating.clone();
+      floating.shown_on_top = true;
+      return Ok(WindowState::Floating(floating));
+    }
   }
 
   let nearest_workspace = nearest_monitor

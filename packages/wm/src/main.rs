@@ -67,7 +67,7 @@ fn main() -> anyhow::Result<()> {
     // event-driven, so 2 threads are plenty.
     let rt = tokio::runtime::Builder::new_multi_thread()
       .worker_threads(2)
-      .thread_name("glazewm")
+      .thread_name("wisp")
       .enable_all()
       .build()?;
     let (event_loop, dispatcher) = EventLoop::new()?;
@@ -120,18 +120,17 @@ async fn start_wm(
 ) -> anyhow::Result<()> {
   setup_logging(&verbosity)?;
 
-  // Always run below-normal priority so the WM never starves the apps
-  // it's managing. Cheap (one syscall) and makes boot + low-end PCs
-  // noticeably smoother.
-  apply_low_impact_process_mode();
-
-  // When launched automatically at logon (`--boot`), let the desktop
-  // settle first so boot stays fast. Tiling still starts right after.
+  // When launched automatically at logon (`--boot`), yield to boot tasks
+  // (below-normal priority) and let the desktop settle before tiling.
+  // Priority is restored to normal afterwards so the interactive session
+  // stays fluid. An interactively launched WM runs at normal priority.
   if boot {
     tracing::info!(
       "Started at logon; delaying init by 10s for a fast boot."
     );
+    set_low_impact_process_mode(true);
     tokio::time::sleep(Duration::from_secs(10)).await;
+    set_low_impact_process_mode(false);
   }
 
   // Ensure that only one instance of the WM is running.
@@ -142,7 +141,7 @@ async fn start_wm(
     if !dispatcher.has_ax_permission(true) {
       anyhow::bail!(
         "Accessibility permissions are not granted. In System Preferences, \
-         go to Privacy & Security > Accessibility and enable GlazeWM."
+         go to Privacy & Security > Accessibility and enable Wisp."
       );
     }
   }
@@ -212,6 +211,14 @@ async fn start_wm(
   cleanup_interval
     .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
+  // Config auto-reload watcher. A cheap mtime poll (no extra deps); only
+  // triggers a reload when the config file actually changes on disk.
+  let mut config_watch_interval =
+    tokio::time::interval(Duration::from_millis(1000));
+  config_watch_interval
+    .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+  let mut last_config_modified = config.modified_time();
+
   loop {
     let res = tokio::select! {
       _ = signal::ctrl_c() => {
@@ -248,6 +255,27 @@ async fn start_wm(
         } else {
           wm.state.cleanup_invalid_windows(&config)
         }
+      },
+      _ = config_watch_interval.tick() => {
+        if config.value.general.auto_reload_config {
+          let modified = config.modified_time();
+          if modified != last_config_modified {
+            last_config_modified = modified;
+            tracing::info!("Config change detected on disk; reloading.");
+
+            match wm.process_commands(
+              &vec![InvokeCommand::WmReloadConfig],
+              None,
+              &mut config,
+            ) {
+              Ok(_) => tracing::info!("Config auto-reloaded."),
+              Err(err) => {
+                tracing::warn!("Config auto-reload failed: {err}");
+              }
+            }
+          }
+        }
+        Ok(())
       },
       Some((
         message,
@@ -299,6 +327,12 @@ async fn start_wm(
           )?;
         }
 
+        // Keep the auto-reload watcher in sync with manual reloads so it
+        // doesn't redundantly reload right after.
+        if matches!(wm_event, WmEvent::UserConfigChanged { .. }) {
+          last_config_modified = config.modified_time();
+        }
+
         if let Err(err) = ipc_server.process_event(wm_event) {
           tracing::error!("{:?}", err);
         }
@@ -306,11 +340,15 @@ async fn start_wm(
         Ok(())
       },
       Some(()) = tray.config_reload_rx.recv() => {
-        wm.process_commands(
-          &vec![InvokeCommand::WmReloadConfig],
-          None,
-          &mut config,
-        ).map(|_| ())
+        let res = wm
+          .process_commands(
+            &vec![InvokeCommand::WmReloadConfig],
+            None,
+            &mut config,
+          )
+          .map(|_| ());
+        last_config_modified = config.modified_time();
+        res
       },
     };
 
@@ -359,55 +397,38 @@ fn setup_logging(verbosity: &Verbosity) -> anyhow::Result<()> {
   Ok(())
 }
 
-/// Lowers this process' scheduling priority so the WM stays out of the
-/// way: below-normal priority + eco mode on Windows, no-op elsewhere.
+/// Toggles this process between below-normal and normal scheduling
+/// priority.
 ///
-/// This is what makes "run on startup" cheap — the WM yields to
-/// foreground apps and boot tasks instead of competing with them.
-fn apply_low_impact_process_mode() {
+/// Below-normal is only used during the logon delay so the WM yields to
+/// boot tasks. Once the session is interactive, normal priority keeps
+/// window management and animations fluid.
+///
+/// Windows' "Efficiency Mode" / power throttling is deliberately **not**
+/// used: throttling a window manager (lower clocks, efficiency cores)
+/// makes every layout pass and animation choppy, which is exactly the
+/// lag it should avoid. No-op on non-Windows platforms.
+fn set_low_impact_process_mode(below_normal: bool) {
   #[cfg(target_os = "windows")]
   {
-    use windows::Win32::{
-      Foundation::HANDLE,
-      System::Threading::{
-        GetCurrentProcess, SetPriorityClass,
-        BELOW_NORMAL_PRIORITY_CLASS,
-      },
+    use windows::Win32::System::Threading::{
+      GetCurrentProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS,
+      NORMAL_PRIORITY_CLASS,
+    };
+
+    let class = if below_normal {
+      BELOW_NORMAL_PRIORITY_CLASS
+    } else {
+      NORMAL_PRIORITY_CLASS
     };
 
     unsafe {
-      // Below-normal (not idle): stays snappy while yielding to apps.
-      let _ = SetPriorityClass(
-        GetCurrentProcess(),
-        BELOW_NORMAL_PRIORITY_CLASS,
-      );
-
-      // Eco mode (Windows 11+): prefer efficiency cores, lower clocks.
-      // Best-effort; ignored on older Windows.
-      #[allow(clippy::cast_possible_truncation)]
-      {
-        use windows::Win32::System::Threading::{
-          SetProcessInformation, ProcessPowerThrottling,
-          PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-          PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-          PROCESS_POWER_THROTTLING_STATE,
-        };
-
-        let state = PROCESS_POWER_THROTTLING_STATE {
-          Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-          ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-          StateMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-        };
-
-        let _ = SetProcessInformation(
-          HANDLE(GetCurrentProcess().0),
-          ProcessPowerThrottling,
-          &raw const state as *const _ as *const _,
-          std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
-        );
-      }
+      let _ = SetPriorityClass(GetCurrentProcess(), class);
     }
   }
+
+  #[cfg(not(target_os = "windows"))]
+  let _ = below_normal;
 }
 
 /// Launches watcher binary (Windows-only). This is a separate process that
@@ -422,7 +443,7 @@ fn start_watcher_process() -> anyhow::Result<tokio::process::Child, Error>
   let watcher_path = env::current_exe()?
     .parent()
     .context("Failed to resolve path to the watcher process.")?
-    .join("glazewm-watcher");
+    .join("wisp-watcher");
 
   Command::new(&watcher_path)
     .spawn()

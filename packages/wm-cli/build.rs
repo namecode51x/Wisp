@@ -2,6 +2,7 @@ use tauri_winres::VersionInfo;
 
 fn main() {
   println!("cargo:rerun-if-env-changed=VERSION_NUMBER");
+  println!("cargo:rerun-if-changed=../../resources/assets/icon.ico");
   let mut res = tauri_winres::WindowsResource::new();
 
   res.set_icon("../../resources/assets/icon.ico");
@@ -9,9 +10,9 @@ fn main() {
   // Set language to English (US).
   res.set_language(0x0409);
 
-  res.set("OriginalFilename", "glazewm.exe");
-  res.set("ProductName", "GlazeWM CLI");
-  res.set("FileDescription", "GlazeWM CLI");
+  res.set("OriginalFilename", "wisp-cli.exe");
+  res.set("ProductName", "Wisp CLI");
+  res.set("FileDescription", "Wisp CLI");
 
   let version_parts = env!("VERSION_NUMBER")
     .split('.')

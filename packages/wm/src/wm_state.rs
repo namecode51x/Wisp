@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::{collections::VecDeque, time::Instant};
 
 use anyhow::Context;
 use tokio::sync::mpsc::{self};
@@ -42,6 +42,12 @@ pub struct WmState {
   /// workspace focus.
   pub recent_workspace_name: Option<String>,
 
+  /// IDs of recently focused windows, most recent first.
+  ///
+  /// The front entry is the currently focused window. Used by the
+  /// `focus --last-window` command to return to the previous window.
+  focus_history: VecDeque<Uuid>,
+
   /// The previously focused window that had focus effects applied.
   ///
   /// Used to efficiently update window effects by only removing focus
@@ -78,6 +84,9 @@ pub struct WmState {
 }
 
 impl WmState {
+  /// Maximum number of entries kept in the focus history.
+  const FOCUS_HISTORY_LEN: usize = 16;
+
   pub fn new(
     dispatcher: Dispatcher,
     event_tx: mpsc::UnboundedSender<WmEvent>,
@@ -89,6 +98,7 @@ impl WmState {
       pending_sync: PendingSync::default(),
       prev_effects_window: None,
       recent_workspace_name: None,
+      focus_history: VecDeque::new(),
       unmanaged_or_minimized_timestamp: None,
       binding_modes: Vec::new(),
       ignored_windows: Vec::new(),
@@ -332,10 +342,56 @@ impl WmState {
     &self,
     native_window: &NativeWindow,
   ) -> Option<WindowContainer> {
+    // Iterate descendants directly (no intermediate allocation). This is
+    // called on hot paths such as window events and mouse-move handling.
     self
-      .windows()
-      .into_iter()
+      .root_container
+      .descendants()
+      .filter_map(|container| container.as_window_container().ok())
       .find(|window| &*window.native() == native_window)
+  }
+
+  /// Records the currently focused window into the focus history.
+  ///
+  /// Should be called after focus changes (from commands or native focus
+  /// events) so that `focus --last-window` can return to the previously
+  /// focused window.
+  pub fn update_focus_history(&mut self) {
+    let Some(current_id) = self
+      .focused_container()
+      .and_then(|container| container.as_window_container().ok())
+      .map(|window| window.id())
+    else {
+      return;
+    };
+
+    if self.focus_history.front() == Some(&current_id) {
+      return;
+    }
+
+    // Move the current window to the front, keeping the rest as history.
+    self.focus_history.retain(|id| id != &current_id);
+    self.focus_history.push_front(current_id);
+    self.focus_history.truncate(Self::FOCUS_HISTORY_LEN);
+  }
+
+  /// Gets the most recently focused window that isn't the currently focused
+  /// one. Used by the `focus --last-window` command.
+  pub fn last_focused_window(&self) -> Option<Container> {
+    let current_id = self.focused_container().map(|focused| focused.id());
+
+    self
+      .focus_history
+      .iter()
+      .filter(|id| Some(**id) != current_id)
+      .find_map(|id| {
+        self.container_by_id(*id).filter(|container| {
+          container.as_window_container().ok().is_some_and(|window| {
+            // Skip minimized windows; focusing one would show nothing.
+            !matches!(window.state(), WindowState::Minimized)
+          })
+        })
+      })
   }
 
   pub fn workspace_by_name(

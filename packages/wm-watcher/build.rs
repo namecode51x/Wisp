@@ -6,6 +6,7 @@ fn main() {
   }
 
   println!("cargo:rerun-if-env-changed=VERSION_NUMBER");
+  println!("cargo:rerun-if-changed=../../resources/assets/icon.ico");
   let mut res = tauri_winres::WindowsResource::new();
 
   res.set_icon("../../resources/assets/icon.ico");
@@ -13,9 +14,9 @@ fn main() {
   // Set language to English (US).
   res.set_language(0x0409);
 
-  res.set("OriginalFilename", "glazewm-watcher.exe");
-  res.set("ProductName", "GlazeWM Watcher");
-  res.set("FileDescription", "GlazeWM Watcher");
+  res.set("OriginalFilename", "wisp-watcher.exe");
+  res.set("ProductName", "Wisp Watcher");
+  res.set("FileDescription", "Wisp Watcher");
 
   let version_parts = env!("VERSION_NUMBER")
     .split('.')
