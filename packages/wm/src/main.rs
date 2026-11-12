@@ -9,7 +9,6 @@
 #![warn(clippy::all, clippy::pedantic)]
 #![feature(iterator_try_collect)]
 
-#[cfg(target_os = "macos")]
 use std::io::IsTerminal;
 use std::{env, path::PathBuf, process, time::Duration};
 
@@ -44,6 +43,7 @@ mod events;
 mod ipc_server;
 mod models;
 mod pending_sync;
+mod prof;
 mod sys_tray;
 mod traits;
 mod user_config;
@@ -443,12 +443,19 @@ fn setup_logging(verbosity: &Verbosity) -> anyhow::Result<()> {
   let error_writer =
     tracing_appender::rolling::never(error_log_dir, "errors.log");
 
+  // Only attach the stdout layer when stdout is an interactive terminal.
+  // An installed WM (launched from Explorer, a launcher or a shortcut) has
+  // no usable stdout, but the layer would still format every `INFO` line
+  // that hot paths emit (focus changes, drags, layout updates) and then
+  // throw it away. Formatting includes a timestamp and an allocation per
+  // event, which is pure overhead on a window manager.
+  let stdout_layer = std::io::stdout().is_terminal().then(|| {
+    fmt::Layer::new()
+      .with_writer(std::io::stdout.with_max_level(verbosity.level()))
+  });
+
   let subscriber = tracing_subscriber::registry()
-    .with(
-      // Output to stdout with specified verbosity level.
-      fmt::Layer::new()
-        .with_writer(std::io::stdout.with_max_level(verbosity.level())),
-    )
+    .with(stdout_layer)
     .with(
       // Output to error log file.
       fmt::Layer::new()

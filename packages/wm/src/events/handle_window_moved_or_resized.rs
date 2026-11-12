@@ -43,6 +43,29 @@ pub fn handle_window_moved_or_resized(
       properties.frame = frame_position.clone();
     });
 
+    // Fast path for windows the WM itself is hiding (cloaked windows of a
+    // hidden workspace). Their move events come from workspace slides and
+    // from apps that keep rendering while hidden; none of them can change
+    // anything the user sees, yet each one used to cost several user32/DWM
+    // calls plus focus and layout churn. `place_in_corner` is excluded
+    // because there the window stays on screen and a real drag must still
+    // be detected.
+    #[cfg(target_os = "windows")]
+    if !is_interactive_start
+      && config.value.general.hide_method == HideMethod::Cloak
+      && window.active_drag().is_none()
+      && matches!(
+        window.display_state(),
+        DisplayState::Hidden | DisplayState::Hiding
+      )
+      && matches!(
+        window.state(),
+        WindowState::Tiling | WindowState::Floating(_)
+      )
+    {
+      return Ok(());
+    }
+
     // Handle windows that are actively being dragged.
     if !state.is_paused && window.active_drag().is_some() {
       let is_drag_end = {
@@ -95,8 +118,16 @@ pub fn handle_window_moved_or_resized(
     // we should use its previous value for redraws.
     #[cfg(target_os = "windows")]
     {
-      let shadow_borders = try_warn!(window.native().shadow_borders());
-      if !is_maximized {
+      // Shadow borders are a property of the frame's size, so a pure move
+      // can't change them. Moves are the vast majority of the events during
+      // slides and layout animations, so skipping the query removes a
+      // DWM round-trip from each of them.
+      let is_same_size = old_frame_position.width()
+        == frame_position.width()
+        && old_frame_position.height() == frame_position.height();
+
+      if !is_maximized && !is_same_size {
+        let shadow_borders = try_warn!(window.native().shadow_borders());
         window.update_native_properties(|properties| {
           properties.shadow_borders = shadow_borders;
         });

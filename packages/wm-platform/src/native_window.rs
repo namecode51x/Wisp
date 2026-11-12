@@ -400,6 +400,19 @@ pub trait NativeWindowWindowsExt {
     entries: &[(&NativeWindow, &Rect)],
   ) -> crate::Result<()>;
 
+  /// Atomically moves multiple windows without waiting on their owner
+  /// threads (`SWP_ASYNCWINDOWPOS`).
+  ///
+  /// Never blocks on an app's message pump, which makes it suitable for
+  /// animation frames.
+  ///
+  /// # Platform-specific
+  ///
+  /// This method is only available on Windows.
+  fn set_window_pos_batch_async(
+    entries: &[(&NativeWindow, &Rect)],
+  ) -> crate::Result<()>;
+
   /// Enables or disables the OS's own window transitions (minimize,
   /// restore) for this window.
   ///
@@ -554,6 +567,17 @@ impl NativeWindowWindowsExt for NativeWindow {
         .map(|(window, rect)| (&window.inner, *rect))
         .collect();
     platform_impl::NativeWindow::set_window_pos_batch(&inner_entries)
+  }
+
+  fn set_window_pos_batch_async(
+    entries: &[(&NativeWindow, &Rect)],
+  ) -> crate::Result<()> {
+    let inner_entries: Vec<(&platform_impl::NativeWindow, &Rect)> =
+      entries
+        .iter()
+        .map(|(window, rect)| (&window.inner, *rect))
+        .collect();
+    platform_impl::NativeWindow::set_window_pos_batch_async(&inner_entries)
   }
 }
 

@@ -263,9 +263,12 @@ window_rules:
 
   - commands: ["ignore"]
     match:
-      # 忽略浏览器的画中画窗口。
+      # 忽略浏览器的画中画窗口，使其保持原生大小和位置，而不是被平铺。
+      # 浏览器会对窗口标题进行本地化，因此匹配模式涵盖英文和西班牙文标题；
+      # 如果你的语言未列出，请添加对应的标题。
       # 注意标题和类都必须匹配才能运行规则。
-      - window_title: { regex: "[Pp]icture.in.[Pp]icture" }
+      - window_title:
+          regex: "(?i)picture[ ._-]*in[ ._-]*picture|imagen en imagen"
         window_class: { regex: "Chrome_WidgetWin_1|MozillaDialogClass" }
 ```
 

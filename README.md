@@ -271,9 +271,14 @@ window_rules:
 
   - commands: ["ignore"]
     match:
-      # Ignores picture-in-picture windows for browsers.
+      # Ignores picture-in-picture windows for browsers, so that the floating
+      # video player keeps its native size and position instead of being
+      # tiled. Browsers localize the window title, so the pattern covers the
+      # English and Spanish titles; add your language's title if it isn't
+      # listed.
       # Note that *both* the title and class must match for the rule to run.
-      - window_title: { regex: "[Pp]icture.in.[Pp]icture" }
+      - window_title:
+          regex: "(?i)picture[ ._-]*in[ ._-]*picture|imagen en imagen"
         window_class: { regex: "Chrome_WidgetWin_1|MozillaDialogClass" }
 ```
 

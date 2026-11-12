@@ -1,4 +1,5 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 
 use windows::Win32::{
   Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM},
@@ -25,6 +26,18 @@ thread_local! {
   /// The hook callback is called for every keyboard event and returns
   /// `true` if the event should be intercepted.
   static HOOK: Cell<Option<HookCallback>> = Cell::default();
+
+  /// Virtual key codes currently held down, tracked to distinguish a
+  /// fresh key press from an auto-repeat.
+  ///
+  /// The low-level hook reports no repeat flag on `KBDLLHOOKSTRUCT`, so
+  /// repeats must be detected by hand: a key-down whose key is already
+  /// marked as held is a repeat. Without this, holding any key (which
+  /// Windows turns into a stream of `WM_KEYDOWN` repeats) would bump the
+  /// input epoch continuously and abort every running animation within
+  /// its first frame, which read as "the animation sometimes doesn't
+  /// play".
+  static HELD_KEYS: RefCell<HashSet<u16>> = RefCell::default();
 }
 
 /// A key event received from the keyboard hook.
@@ -166,6 +179,33 @@ impl KeyboardHook {
     #[allow(clippy::cast_possible_truncation)]
     let is_keypress =
       wparam.0 as u32 == WM_KEYDOWN || wparam.0 as u32 == WM_SYSKEYDOWN;
+
+    // Only fresh key presses count as user activity, even when they don't
+    // match a keybinding. Running animations sample this to land
+    // immediately instead of leaving the input queued behind the rest of
+    // a transition. Key releases must not interrupt: the release of the
+    // shortcut that just switched workspaces arrives mid-slide and would
+    // cut it short. Auto-repeats (a held key re-sending `WM_KEYDOWN`)
+    // must not interrupt either: they aren't a new user action, and they
+    // would kill every animation while any key is held down.
+    #[allow(clippy::cast_possible_truncation)]
+    let raw_key_code = input.vkCode as u16;
+
+    if is_keypress {
+      // `insert` returns `true` when the key wasn't held before, i.e.
+      // this is a fresh press rather than an auto-repeat.
+      let is_fresh_press = HELD_KEYS.with(|held_keys| {
+        held_keys.borrow_mut().insert(raw_key_code)
+      });
+
+      if is_fresh_press {
+        crate::note_input_activity();
+      }
+    } else {
+      HELD_KEYS.with(|held_keys| {
+        held_keys.borrow_mut().remove(&raw_key_code);
+      });
+    }
 
     let Ok(key) = Key::try_from(key_code) else {
       return unsafe { CallNextHookEx(None, code, wparam, lparam) };

@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use tokio::task;
@@ -34,7 +36,7 @@ use windows::{
         LWA_COLORKEY, SET_WINDOW_POS_FLAGS, SWP_ASYNCWINDOWPOS,
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOMOVE,
         SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER,
-        SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+        SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
         SW_SHOWNA, WINDOWPLACEMENT, WINDOW_EX_STYLE, WINDOW_STYLE,
         WM_CLOSE, WPF_ASYNCWINDOWPLACEMENT, WS_DLGFRAME, WS_EX_LAYERED,
         WS_THICKFRAME,
@@ -52,6 +54,17 @@ use crate::{
 /// Magic number used to identify programmatic mouse inputs from our own
 /// process.
 pub(crate) const FOREGROUND_INPUT_IDENTIFIER: u32 = 6379;
+
+/// Delayed z-order re-applications waiting to be drained.
+///
+/// Each entry is `(window, insert_after, flags)` and there is at most one
+/// entry per window (the most recent request wins). See
+/// [`NativeWindow::set_z_order`] for why these are deferred.
+static PENDING_Z_ORDER_RETRIES: Mutex<Vec<(isize, isize, u32)>> =
+  Mutex::new(Vec::new());
+
+/// Whether the single drain task is already scheduled.
+static Z_ORDER_RETRY_SCHEDULED: AtomicBool = AtomicBool::new(false);
 
 /// Platform-specific implementation of [`NativeWindow`].
 #[derive(Clone, Debug)]
@@ -420,13 +433,37 @@ impl NativeWindow {
     Ok(())
   }
 
-  /// Atomically moves multiple windows in a single compositor update.
+  /// Atomically moves multiple windows, waiting for every owner thread.
   ///
   /// Uses `BeginDeferWindowPos`/`DeferWindowPos`/`EndDeferWindowPos` so
-  /// all windows in a workspace animation frame move together. This
-  /// avoids the tearing/blink of sequential `SetWindowPos` calls.
+  /// all windows move together, which avoids the tearing/blink of
+  /// sequential `SetWindowPos` calls. Used where the move must be applied
+  /// before the next call returns: placing incoming windows off-screen
+  /// before they are uncloaked.
   pub(crate) fn set_window_pos_batch(
     entries: &[(&Self, &Rect)],
+  ) -> crate::Result<()> {
+    Self::defer_window_pos_batch(entries, SET_WINDOW_POS_FLAGS(0))
+  }
+
+  /// Atomically moves multiple windows without waiting on their owner
+  /// threads (`SWP_ASYNCWINDOWPOS`).
+  ///
+  /// Animation frames must never block on an app's message pump: a single
+  /// window whose app is busy or hung would freeze the whole slide
+  /// (measured frames of ~100ms with only five windows, and a 900ms stall
+  /// on a real desktop). Posted moves keep the frame loop on schedule and
+  /// are delivered in order, so the final frame still lands every window
+  /// on its exact target.
+  pub(crate) fn set_window_pos_batch_async(
+    entries: &[(&Self, &Rect)],
+  ) -> crate::Result<()> {
+    Self::defer_window_pos_batch(entries, SWP_ASYNCWINDOWPOS)
+  }
+
+  fn defer_window_pos_batch(
+    entries: &[(&Self, &Rect)],
+    extra_flags: SET_WINDOW_POS_FLAGS,
   ) -> crate::Result<()> {
     if entries.is_empty() {
       return Ok(());
@@ -438,10 +475,10 @@ impl NativeWindow {
     // NOTE: `SWP_NOCOPYBITS` is deliberately absent. Letting DWM bitblt
     // window contents during moves is far cheaper than forcing a full
     // repaint per frame, which stutters badly on Windows 10.
-    let flags = SWP_ASYNCWINDOWPOS
-      | SWP_NOACTIVATE
+    let flags = SWP_NOACTIVATE
       | SWP_NOSENDCHANGING
-      | SWP_NOZORDER;
+      | SWP_NOZORDER
+      | extra_flags;
 
     unsafe {
       let mut defer = BeginDeferWindowPos(count)?;
@@ -619,23 +656,69 @@ impl NativeWindow {
       WindowZOrder::AfterWindow(window_id) => HWND(window_id.0),
     };
 
+    // NOTE: `SWP_SHOWWINDOW` is deliberately absent. Raising a window must
+    // not show it: hidden windows (e.g. `place_in_corner` or `hide` mode)
+    // would flash back onto the screen on every focus change.
     let flags = SWP_NOACTIVATE
       | SWP_NOCOPYBITS
       | SWP_ASYNCWINDOWPOS
-      | SWP_SHOWWINDOW
       | SWP_NOMOVE
       | SWP_NOSIZE;
 
     unsafe { SetWindowPos(self.hwnd(), z_order_hwnd, 0, 0, 0, 0, flags) }?;
 
-    // Z-order can sometimes still be incorrect after the above call.
-    let handle = self.handle;
-    task::spawn(async move {
-      tokio::time::sleep(Duration::from_millis(10)).await;
-      let _ = unsafe {
-        SetWindowPos(HWND(handle), z_order_hwnd, 0, 0, 0, 0, flags)
-      };
-    });
+    // Z-order can sometimes still be incorrect after the above call, so it
+    // is re-applied shortly after. Do that through a shared queue drained
+    // by a single task: spawning one timer task per window meant a focus
+    // change on a full workspace woke up N tasks at the same instant, each
+    // re-issuing its own `SetWindowPos`.
+    let queued = (self.handle, z_order_hwnd.0, flags.0);
+
+    {
+      let mut pending = PENDING_Z_ORDER_RETRIES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+      // Replacing an existing entry keeps the queue small and applies the
+      // latest target if the same window is repositioned again.
+      match pending.iter_mut().find(|entry| entry.0 == self.handle) {
+        Some(entry) => *entry = queued,
+        None => pending.push(queued),
+      }
+    }
+
+    if !Z_ORDER_RETRY_SCHEDULED.swap(true, Ordering::AcqRel) {
+      task::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+
+        // Clear the flag before draining so requests that arrive while the
+        // queue is being applied schedule the next pass instead of being
+        // silently dropped.
+        Z_ORDER_RETRY_SCHEDULED.store(false, Ordering::Release);
+
+        let retries = {
+          let mut pending = PENDING_Z_ORDER_RETRIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+          std::mem::take(&mut *pending)
+        };
+
+        for (handle, insert_after, flags) in retries {
+          let _ = unsafe {
+            SetWindowPos(
+              HWND(handle),
+              HWND(insert_after),
+              0,
+              0,
+              0,
+              0,
+              SET_WINDOW_POS_FLAGS(flags),
+            )
+          };
+        }
+      });
+    }
 
     Ok(())
   }

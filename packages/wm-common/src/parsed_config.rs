@@ -114,6 +114,11 @@ pub struct GeneralConfig {
   /// Config for Hyprland-like workspace switch animation.
   pub workspace_animation: WorkspaceAnimationConfig,
 
+  /// Config for layout animations. Windows glide to their new position
+  /// instead of teleporting when the layout changes (e.g. `move` and
+  /// `resize` commands, toggling the tiling direction).
+  pub window_animation: WindowAnimationConfig,
+
   /// Whether to automatically re-read the config file when it changes on
   /// disk. Saves a manual `wm-reload-config` when tweaking the config.
   pub auto_reload_config: bool,
@@ -151,6 +156,7 @@ impl Default for GeneralConfig {
       show_all_in_taskbar: false,
       start_on_boot: None,
       workspace_animation: WorkspaceAnimationConfig::default(),
+      window_animation: WindowAnimationConfig::default(),
       auto_reload_config: true,
       binding_modes_replace: false,
       scratchpad: ScratchpadConfig::default(),
@@ -192,6 +198,25 @@ impl Default for WorkspaceAnimationConfig {
     Self {
       enabled: true,
       duration_ms: 200,
+    }
+  }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct WindowAnimationConfig {
+  /// Whether layout animations are enabled.
+  pub enabled: bool,
+
+  /// Duration of the animation in milliseconds (clamped to 80..300).
+  pub duration_ms: u64,
+}
+
+impl Default for WindowAnimationConfig {
+  fn default() -> Self {
+    Self {
+      enabled: true,
+      duration_ms: 150,
     }
   }
 }

@@ -1,7 +1,12 @@
+#[cfg(target_os = "windows")]
+use std::time::Instant;
+
 use anyhow::Context;
 use tracing::info;
 use wm_common::WindowState;
 
+#[cfg(target_os = "windows")]
+use crate::commands::workspace::animate_workspace_transition;
 use crate::{
   commands::{
     container::{move_container_within_tree, set_focused_descendant},
@@ -51,6 +56,21 @@ pub fn move_window_to_workspace(
 
     let target_monitor =
       target_workspace.monitor().context("No monitor.")?;
+
+    // Whether this move causes the displayed workspace to switch on the
+    // monitor. When the moved window is the WM's focused container,
+    // moving it into a hidden workspace on the same monitor immediately
+    // makes that workspace displayed (focus ownership travels with the
+    // window). Without a slide transition, that switch reads as an
+    // un-animated blink.
+    #[cfg(target_os = "windows")]
+    let (same_monitor, is_focused_window, target_was_displayed) = (
+      target_monitor.id() == current_monitor.id(),
+      state
+        .focused_container()
+        .is_some_and(|focused| focused.id() == window.id()),
+      !target_workspace.is_displayed(),
+    );
 
     // Since target workspace could be on a different monitor, adjustments
     // might need to be made because of DPI.
@@ -136,6 +156,32 @@ pub fn move_window_to_workspace(
           .pending_sync
           .queue_containers_to_redraw(current_workspace.tiling_children())
           .queue_containers_to_redraw(target_workspace.tiling_children());
+      }
+    }
+
+    // Slide the workspace transition when this move causes the displayed
+    // workspace on the monitor to switch. Any follow-up `focus
+    // --workspace` command in the same keybinding sequence becomes a
+    // no-op, since the focus order has already switched here.
+    //
+    // Runs before the sync queues so `target_workspace` can still be
+    // moved into `queue_workspace_to_reorder` afterwards.
+    #[cfg(target_os = "windows")]
+    if same_monitor && is_focused_window && !target_was_displayed {
+      // See `focus_workspace`: remember the workspace this slide leaves so
+      // its own focus echoes can't switch back to it.
+      state.last_workspace_transition = Some((
+        current_workspace.config().name.clone(),
+        Instant::now(),
+      ));
+
+      if let Err(err) = animate_workspace_transition(
+        &current_workspace,
+        &target_workspace,
+        config,
+        state,
+      ) {
+        tracing::warn!("Failed to animate workspace transition: {err}");
       }
     }
 

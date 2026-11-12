@@ -233,6 +233,15 @@ impl MouseListener {
       return Ok(());
     }
 
+    // A button press or release means the user is interacting: let running
+    // animations know so they finish immediately. Cursor movement is
+    // deliberately excluded: it is emitted every 50ms while the pointer is
+    // over a window, so counting it aborted workspace slides whenever the
+    // user happened to move the mouse.
+    if event_kind != MouseEventKind::Move {
+      crate::note_input_activity();
+    }
+
     callback_data.pressed.update(event_kind);
 
     let mouse_event = match event_kind {

@@ -1,4 +1,7 @@
-use std::{collections::VecDeque, time::Instant};
+use std::{
+  collections::VecDeque,
+  time::{Duration, Instant},
+};
 
 use anyhow::Context;
 use tokio::sync::mpsc::{self};
@@ -61,6 +64,47 @@ pub struct WmState {
   /// Used to decide whether to override incoming focus events.
   pub unmanaged_or_minimized_timestamp: Option<Instant>,
 
+  /// Time of the most recent window-minimized event.
+  ///
+  /// Used together with `consecutive_minimize_count` to detect
+  /// shell-initiated minimize-all bursts (e.g. Win+D).
+  pub last_window_minimized_at: Option<Instant>,
+
+  /// Workspace left by the most recent animated workspace transition,
+  /// together with when it happened.
+  ///
+  /// A slide hides the workspace it leaves while the OS still owns focus
+  /// there, so Windows hands focus to a sibling window of that workspace.
+  /// Those focus echoes must not switch back to the workspace just left
+  /// (see `handle_window_focused`), or both workspaces would bounce
+  /// between each other forever.
+  pub last_workspace_transition: Option<(String, Instant)>,
+
+  /// Timestamps of workspace switches caused by OS focus events.
+  ///
+  /// Bounds how often focus events can move the view between workspaces,
+  /// so a focus storm (e.g. windows of a hidden workspace fighting for
+  /// focus) can never turn into an endless workspace loop.
+  pub auto_workspace_switches: VecDeque<Instant>,
+
+  /// Number of window-minimized events arriving within quick succession
+  /// (see `last_window_minimized_at`).
+  ///
+  /// Shell-initiated minimize-all (e.g. Win+D) minimizes every window in
+  /// a rapid burst, whereas a user-minimize occurs one at a time. During
+  /// a burst, the WM must not reassert focus, since focusing
+  /// natively-minimized windows restores them and fights the shell.
+  pub consecutive_minimize_count: u32,
+
+  /// Whether the next platform sync should animate the resulting layout
+  /// change.
+  ///
+  /// Only set by window-move commands (`move --direction`, i.e. moving
+  /// windows with `alt+ctrl+arrows`) and consumed by `platform_sync`.
+  /// Layout changes from any other source are applied instantly, leaving
+  /// the workspace slide and the window move as the only animations.
+  pub animate_layout_change: bool,
+
   /// Configs of currently enabled binding modes.
   pub binding_modes: Vec<BindingModeConfig>,
 
@@ -105,6 +149,11 @@ impl WmState {
       recent_workspace_name: None,
       focus_history: VecDeque::new(),
       unmanaged_or_minimized_timestamp: None,
+      last_window_minimized_at: None,
+      last_workspace_transition: None,
+      auto_workspace_switches: VecDeque::new(),
+      consecutive_minimize_count: 0,
+      animate_layout_change: false,
       binding_modes: Vec::new(),
       ignored_windows: Vec::new(),
       is_paused: false,
@@ -397,6 +446,24 @@ impl WmState {
             !matches!(window.state(), WindowState::Minimized)
           })
         })
+      })
+  }
+
+  /// Whether the given workspace was left by an animated workspace
+  /// transition within the given amount of time.
+  ///
+  /// Used to ignore the focus events that hiding a workspace generates
+  /// while a slide is running.
+  pub fn left_by_recent_transition(
+    &self,
+    workspace: &Workspace,
+    within: Duration,
+  ) -> bool {
+    self
+      .last_workspace_transition
+      .as_ref()
+      .is_some_and(|(name, at)| {
+        at.elapsed() <= within && workspace.has_name(name)
       })
   }
 
@@ -799,6 +866,12 @@ impl Drop for WmState {
       // Reset any effects on Windows.
       #[cfg(target_os = "windows")]
       {
+        // A cloaked window stays cloaked (invisible) after the WM exits,
+        // and the next start would not pick it up either: cloaked windows
+        // are not enumerated as visible. Always leave them uncloaked so
+        // no window is lost when the WM stops or crashes.
+        let _ = window.native().set_cloaked(false);
+
         if let Err(err) = window.native().show() {
           warn!("Failed to show window: {:?}", err);
         }

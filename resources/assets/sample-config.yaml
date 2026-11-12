@@ -52,6 +52,15 @@ general:
     # Duration in milliseconds (clamped to 80..500). 200 is fluid.
     duration_ms: 200
 
+  # Windows gliding to their new position when the layout reflows (e.g.
+  # moving a window with `move --direction`). Workspace switches use the
+  # animation above instead.
+  window_animation:
+    # Whether the glide is enabled. Set to false for instant reflows.
+    enabled: true
+    # Duration in milliseconds (clamped to 80..300). 150 is snappy.
+    duration_ms: 150
+
   # Whether to automatically re-read the config file when it changes on
   # disk. Saves a manual `wm-reload-config` while tweaking the config.
   auto_reload_config: true
@@ -80,7 +89,7 @@ gaps:
 
   # Gap between windows and the screen edge.
   outer_gap:
-    top: '60px'
+    top: '20px'
     right: '20px'
     bottom: '20px'
     left: '20px'
@@ -174,10 +183,54 @@ workspaces:
     keep_alive: true
 
 window_rules:
+  # Default app -> workspace assignments. Matches are evaluated against the
+  # process name without its `.exe` extension, and multiple `match` entries
+  # are OR'ed together. Patterns are case-insensitive via `(?i)`. Workspaces
+  # must be defined under `workspaces` above.
+
+  # Workspace 9: chat and music.
+  - commands: ['move --workspace 9']
+    match:
+      # Discord (stable, PTB, and Canary clients).
+      - window_process: { regex: '(?i)^discord(ptb|canary)?$' }
+      # Spotify.
+      - window_process: { regex: '(?i)^spotify$' }
+
+  # Workspace 2: code editors.
+  - commands: ['move --workspace 2']
+    match:
+      # VS Code (stable and Insiders).
+      - window_process: { regex: '(?i)^code( - insiders)?$' }
+      # Cursor.
+      - window_process: { regex: '(?i)^cursor$' }
+
+  # Workspace 8: AI assistants and local model tools.
+  - commands: ['move --workspace 8']
+    match:
+      - window_process:
+          regex: '(?i)^(chatgpt|claude|copilot|freebuff|perplexity|gemini|lm studio|ollama|ollama app|jan|msty)$'
+
+  # Workspace 5: Roblox Studio.
+  - commands: ['move --workspace 5']
+    match:
+      - window_process: { regex: '(?i)^roblox ?studio(beta)?$' }
+
+  # Workspace 3: notes and knowledge base.
+  - commands: ['move --workspace 3']
+    match:
+      # Notion.
+      - window_process: { regex: '(?i)^notion$' }
+      # Obsidian.
+      - window_process: { regex: '(?i)^obsidian$' }
+
   - commands: ['ignore']
     match:
-      # Ignores picture-in-picture windows for browsers.
-      - window_title: { regex: '[Pp]icture.in.[Pp]icture' }
+      # Ignores picture-in-picture windows for browsers, so that the floating
+      # video player keeps its native size and position instead of being
+      # tiled. Browsers localize this title (e.g. 'Imagen en imagen'), so add
+      # your browser's title if it isn't listed.
+      - window_title:
+          regex: '(?i)picture[ ._-]*in[ ._-]*picture|imagen en imagen'
         window_class: { regex: 'Chrome_WidgetWin_1|MozillaDialogClass' }
 
       # Ignore rules for various 3rd-party apps.
@@ -282,7 +335,7 @@ keybindings:
 
   # Close focused window.
   - commands: ['close']
-    bindings: ['alt+x', 'alt+shift+q']
+    bindings: ['alt+shift+x', 'alt+shift+q']
 
   # Kill Wisp process safely.
   - commands: ['wm-exit']

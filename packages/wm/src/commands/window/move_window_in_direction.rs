@@ -28,6 +28,10 @@ pub fn move_window_in_direction(
   state: &mut WmState,
   config: &UserConfig,
 ) -> anyhow::Result<()> {
+  // Moving a window is one of the two animated actions (the other being
+  // the workspace slide). Animate the layout change it produces.
+  state.animate_layout_change = true;
+
   match window {
     WindowContainer::TilingWindow(window) => {
       move_tiling_window(window, direction, state, config)

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use anyhow::Context;
 use tracing::info;
 use wm_common::{DisplayState, WindowRuleEvent, WmEvent};
@@ -72,6 +74,46 @@ pub fn handle_window_focused(
     // if Discord is forcefully shown by the OS when it's on a hidden
     // workspace, switch focus to Discord's workspace.
     if window.display_state() == DisplayState::Hidden {
+      // A hidden window that receives focus right after a workspace
+      // transition is an artifact of the slide, not an off-screen window
+      // asking for attention. The slide hides the workspace it leaves
+      // (including the window that still holds OS focus) before focus
+      // lands on the incoming one, so Windows hands focus to a sibling on
+      // the workspace that was just left. Following that echo would focus
+      // the old workspace again, run another slide, and repeat forever.
+      let is_transition_echo = workspace.is_displayed()
+        || state.left_by_recent_transition(
+          &workspace,
+          Duration::from_millis(750),
+        );
+
+      if is_transition_echo {
+        // Reassert the WM's own focus instead of following the OS.
+        state.pending_sync.queue_focus_change();
+        return Ok(());
+      }
+
+      // Hard bound: focus events may move the view a few times, but a
+      // focus storm on hidden workspaces must never become an endless
+      // workspace loop.
+      let now = std::time::Instant::now();
+      let storm_window = Duration::from_secs(2);
+
+      state
+        .auto_workspace_switches
+        .retain(|time| now.duration_since(*time) < storm_window);
+
+      if state.auto_workspace_switches.len() >= 3 {
+        tracing::warn!(
+          "Ignoring off-screen focus event: too many automatic workspace switches."
+        );
+
+        state.pending_sync.queue_focus_change();
+        return Ok(());
+      }
+
+      state.auto_workspace_switches.push_back(now);
+
       info!("Focusing off-screen window: {window}");
 
       focus_workspace(

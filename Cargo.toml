@@ -29,8 +29,11 @@ clippy.missing_errors_doc = "allow"
 # `opt-level = "z"` favors small binary + low memory over raw throughput
 # (the WM is event-driven, not CPU-bound). `lto` + single codegen unit
 # trades slower builds for a smaller, faster-loading binary.
+# `panic = "abort"` drops all unwinding code (the codebase never catches
+# panics), further shrinking the binary and speeding up startup.
 [profile.release]
 opt-level = "z"
 lto = true
+panic = "abort"
 codegen-units = 1
 strip = true
